@@ -449,28 +449,38 @@
   drawMute();
 
   // What changed for this player since the last screen -> one sound
-  var lastStats = null;
+  // Not every screen carries every line (e.g. the weapon pick has no
+  // weapon yet), so a value is null when its line is missing and the
+  // last known value is kept. Sounds only fire when both are known.
+  var lastStats = { hp: null, lv: null, items: null, bitten: null };
   function readStats(lines) {
-    var st = { hp: -1, lv: 0, items: 0, bitten: false };
+    var st = { hp: null, lv: null, items: null, bitten: null };
     lines.forEach(function (line) {
       var m = /^HP:\s*(\d+)/.exec(line);
       if (m) st.hp = +m[1];
-      (line.match(/Lv(\d+)/g) || []).forEach(function (x) { st.lv += +x.slice(2); });
+      if (/Combat Lv\d/.test(line)) {
+        st.lv = 0;
+        (line.match(/Lv(\d+)/g) || []).forEach(function (x) { st.lv += +x.slice(2); });
+      }
       var b = /^Bag:\s*([^|]*)/.exec(line);
-      if (b && b[1].trim() && b[1].trim() !== "empty") st.items = b[1].split(",").length;
-      if (/BITTEN/.test(line)) st.bitten = true;
+      if (b) {
+        var items = b[1].trim();
+        st.items = (!items || items === "empty") ? 0 : items.split(",").length;
+        st.bitten = /BITTEN/.test(line);
+      }
     });
     return st;
   }
   function statSound(lines) {
     var st = readStats(lines);
     var prev = lastStats;
-    lastStats = st;
-    if (!prev || st.hp < 0 || prev.hp < 0) return false;
-    if (st.bitten && !prev.bitten) { sfx("ui_secret_bite"); return true; }
-    if (st.hp < prev.hp && st.hp > 0) { sfx("ui_reveal_hurt"); return true; }
-    if (st.lv > prev.lv) { sfx("ui_level_up"); return true; }
-    if (st.items > prev.items) { sfx("ui_item_found"); return true; }
+    lastStats = {};
+    Object.keys(prev).forEach(function (k) { lastStats[k] = st[k] !== null ? st[k] : prev[k]; });
+    function up(k) { return st[k] !== null && prev[k] !== null && st[k] > prev[k]; }
+    if (st.bitten && prev.bitten === false) { sfx("ui_secret_bite"); return true; }
+    if (st.hp !== null && prev.hp !== null && st.hp < prev.hp && st.hp > 0) { sfx("ui_reveal_hurt"); return true; }
+    if (up("lv")) { sfx("ui_level_up"); return true; }
+    if (up("items")) { sfx("ui_item_found"); return true; }
     return false;
   }
 
