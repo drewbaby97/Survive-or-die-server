@@ -53,6 +53,19 @@ const MAX_NAME = 16;
 
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, "public", "index.html"));
 
+// Scene pictures for the phone page: public/bg/<key>.jpg, loaded once
+// at start. Only these names are ever served.
+const BG = new Map();
+try {
+    for (const f of fs.readdirSync(path.join(__dirname, "public", "bg"))) {
+        if (/^[a-z0-9_]+\.jpg$/.test(f)) {
+            BG.set("/bg/" + f, fs.readFileSync(path.join(__dirname, "public", "bg", f)));
+        }
+    }
+} catch (e) {
+    console.log("No scene pictures:", e.message);
+}
+
 const server = http.createServer((req, res) => {
     const url = (req.url || "/").split("?")[0];
 
@@ -68,6 +81,15 @@ const server = http.createServer((req, res) => {
             "Cache-Control": "no-cache"
         });
         res.end(INDEX_HTML);
+        return;
+    }
+
+    if (BG.has(url)) {
+        res.writeHead(200, {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "public, max-age=86400"
+        });
+        res.end(BG.get(url));
         return;
     }
 

@@ -490,6 +490,7 @@
     if (!key) { el.classList.remove("on"); return; }
     var url = (DEMO ? "bg/" : "/bg/") + key + ".jpg";
     var img = new Image();
+    img.onerror = function () { if (sceneKey === key) el.classList.remove("on"); };
     img.onload = function () {
       if (sceneKey !== key) return;
       el.style.backgroundImage = "url('" + url + "')";
