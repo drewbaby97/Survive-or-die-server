@@ -53,18 +53,28 @@ const MAX_NAME = 16;
 
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, "public", "index.html"));
 
-// Scene pictures for the phone page: public/bg/<key>.jpg, loaded once
-// at start. Only these names are ever served.
-const BG = new Map();
-try {
-    for (const f of fs.readdirSync(path.join(__dirname, "public", "bg"))) {
-        if (/^[a-z0-9_]+\.jpg$/.test(f)) {
-            BG.set("/bg/" + f, fs.readFileSync(path.join(__dirname, "public", "bg", f)));
+// Files for the phone page, loaded once at start. Only these names are
+// ever served: scene pictures public/bg/<key>.jpg and sounds
+// public/sfx/<name>.mp3.
+const FILES = new Map();   // url -> { type, data }
+
+function loadFolder(dir, ext, type) {
+    try {
+        for (const f of fs.readdirSync(path.join(__dirname, "public", dir))) {
+            if (new RegExp("^[a-z0-9_]+\\." + ext + "$").test(f)) {
+                FILES.set("/" + dir + "/" + f, {
+                    type,
+                    data: fs.readFileSync(path.join(__dirname, "public", dir, f))
+                });
+            }
         }
+    } catch (e) {
+        console.log("No files in public/" + dir + ":", e.message);
     }
-} catch (e) {
-    console.log("No scene pictures:", e.message);
 }
+
+loadFolder("bg", "jpg", "image/jpeg");
+loadFolder("sfx", "mp3", "audio/mpeg");
 
 const server = http.createServer((req, res) => {
     const url = (req.url || "/").split("?")[0];
@@ -84,12 +94,13 @@ const server = http.createServer((req, res) => {
         return;
     }
 
-    if (BG.has(url)) {
+    if (FILES.has(url)) {
+        const file = FILES.get(url);
         res.writeHead(200, {
-            "Content-Type": "image/jpeg",
+            "Content-Type": file.type,
             "Cache-Control": "public, max-age=86400"
         });
-        res.end(BG.get(url));
+        res.end(file.data);
         return;
     }
 

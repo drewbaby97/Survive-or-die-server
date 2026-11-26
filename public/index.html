@@ -86,6 +86,14 @@
   }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blood); box-shadow: 0 0 8px var(--blood); }
   .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .hright { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mute {
+    flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: var(--text);
+  }
+  .mute svg { width: 17px; height: 17px; }
+  .mute.off { color: var(--muted); }
 
   #roster {
     display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px 2px;
@@ -288,7 +296,10 @@
 <div class="wrap">
   <header>
     <div class="logo">SURVIVE <span>OR</span> DIE</div>
-    <div class="who"><span id="dot" class="dot"></span><span id="who">Not connected</span></div>
+    <div class="hright">
+      <button id="mute" class="mute" type="button" aria-label="Sound on or off"></button>
+      <div class="who"><span id="dot" class="dot"></span><span id="who">Not connected</span></div>
+    </div>
   </header>
   <div id="roster" class="hidden"></div>
 
@@ -387,6 +398,82 @@
     try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
   }
 
+  // ---------- sounds ----------
+  // Short personal cues only (the host's speakers play the scene sounds).
+  // Phones only allow sound after the first tap, so the audio starts
+  // on the first touch (the JOIN tap). Files: /sfx/<name>.mp3
+  var SFX = ["ui_your_turn", "ui_zombie_turn", "ui_choice_locked", "ui_reveal_hurt", "ui_reveal_death",
+             "ui_item_found", "ui_level_up", "ui_secret_bite", "alm_phone_buzz_one", "ui_button"];
+  var SFX_GAIN = 0.8;
+  var muted = load("sod_mute") === "1";
+  var actx = null, abuf = {};
+
+  function audioStart() {
+    if (actx) { if (actx.state === "suspended") actx.resume(); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    actx = new AC();
+    SFX.forEach(function (n) {
+      fetch((DEMO ? "sfx/" : "/sfx/") + n + ".mp3").then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { return new Promise(function (ok, bad) { actx.decodeAudioData(b, ok, bad); }); })
+        .then(function (buf) { abuf[n] = buf; })
+        .catch(function () {});
+    });
+  }
+  document.addEventListener("pointerdown", audioStart, true);
+  document.addEventListener("keydown", audioStart, true);
+
+  function sfx(name, delayMs) {
+    if (muted || !actx || !abuf[name]) return;
+    if (actx.state === "suspended") actx.resume();
+    var src = actx.createBufferSource();
+    var g = actx.createGain();
+    g.gain.value = SFX_GAIN;
+    src.buffer = abuf[name];
+    src.connect(g); g.connect(actx.destination);
+    src.start(actx.currentTime + (delayMs || 0) / 1000);
+  }
+
+  function drawMute() {
+    var b = $("mute");
+    b.classList.toggle("off", muted);
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/>' +
+      (muted ? '<path d="M22 9l-6 6M16 9l6 6"/>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>') + '</svg>';
+  }
+  $("mute").onclick = function () {
+    muted = !muted;
+    save("sod_mute", muted ? "1" : "0");
+    drawMute();
+    if (!muted) sfx("ui_button");
+  };
+  drawMute();
+
+  // What changed for this player since the last screen -> one sound
+  var lastStats = null;
+  function readStats(lines) {
+    var st = { hp: -1, lv: 0, items: 0, bitten: false };
+    lines.forEach(function (line) {
+      var m = /^HP:\s*(\d+)/.exec(line);
+      if (m) st.hp = +m[1];
+      (line.match(/Lv(\d+)/g) || []).forEach(function (x) { st.lv += +x.slice(2); });
+      var b = /^Bag:\s*([^|]*)/.exec(line);
+      if (b && b[1].trim() && b[1].trim() !== "empty") st.items = b[1].split(",").length;
+      if (/BITTEN/.test(line)) st.bitten = true;
+    });
+    return st;
+  }
+  function statSound(lines) {
+    var st = readStats(lines);
+    var prev = lastStats;
+    lastStats = st;
+    if (!prev || st.hp < 0 || prev.hp < 0) return false;
+    if (st.bitten && !prev.bitten) { sfx("ui_secret_bite"); return true; }
+    if (st.hp < prev.hp && st.hp > 0) { sfx("ui_reveal_hurt"); return true; }
+    if (st.lv > prev.lv) { sfx("ui_level_up"); return true; }
+    if (st.items > prev.items) { sfx("ui_item_found"); return true; }
+    return false;
+  }
+
   function send(obj) {
     if (DEMO) return;
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -447,11 +534,16 @@
         renderScreen(msg);
         break;
       case "roster":
+        // You just died: the death sting (once)
+        (msg.players || []).forEach(function (p) {
+          if (p.n !== me.name || p.a) return;
+          (roster || []).forEach(function (q) { if (q.n === me.name && q.a) sfx("ui_reveal_death"); });
+        });
         roster = msg.players || [];
         renderRoster();
         if (currentScreen) renderScreen(currentScreen, true);
         break;
-      case "toast": toast(msg.text || ""); break;
+      case "toast": toast(msg.text || ""); sfx("alm_phone_buzz_one"); break;
     }
   }
 
@@ -629,6 +721,7 @@
 
     btn.onclick = function () {
       buzz(25);
+      sfx("ui_choice_locked");
       send({ t: "press", screen: s.id, button: b.id });
       s.locked = b.label;
       renderScreen(s, true);
@@ -668,8 +761,13 @@
     if (timerFor !== s.id) { timerFor = s.id; timerStart = Date.now(); timerLen = +m[1]; }
     bar.classList.remove("hidden");
     var fill = bar.querySelector("i");
+    var lastSec = -1;
     function tick() {
       var left = Math.max(0, timerLen - (Date.now() - timerStart) / 1000);
+      // A tick for each of the last 5 seconds
+      var sec = Math.ceil(left);
+      if (sec !== lastSec && sec > 0 && sec <= 5 && lastSec !== -1) sfx("ui_button");
+      lastSec = sec;
       fill.style.width = (left / timerLen * 100) + "%";
       fill.classList.toggle("low", left <= 10);
       $("s-note").textContent = Math.ceil(left) + " seconds left";
@@ -693,6 +791,7 @@
     var rl = s.rl | 0;
     if (rl > 0 && roster && roster.length) info = info.slice(0, Math.max(0, info.length - rl));
     renderCard(info);
+    var stung = quiet ? false : statSound(info);
 
     var lockedBox = $("s-locked");
     var choosing = !s.locked && (s.buttons || []).some(function (b) { return !b.disabled; });
@@ -706,7 +805,10 @@
 
     var fresh = choosing && (s.id !== lastScreenId || !hadButtons);
     $("s-turn").classList.toggle("hidden", !choosing);
-    if (fresh && !quiet) buzz([120, 60, 120]);
+    if (fresh && !quiet) {
+      buzz([120, 60, 120]);
+      sfx(/zombie|hunt|the dead/i.test(s.title || "") ? "ui_zombie_turn" : "ui_your_turn", stung ? 700 : 0);
+    }
     lastScreenId = s.id;
     hadButtons = choosing;
 
@@ -803,7 +905,7 @@
         { id: "item_1", label: "USE: ENERGY BAR", sub: "+5 HP. (No turn used.)", no_auto: true } ] },
       "Someone else's turn": { t: "screen", id: "w1", title: "Bianca's turn", bg: "party", text: party + "\n\nOPTIONS: FIGHT, RUN, HIDE, SEARCH", info: info([WPN, BAG]), rl: 5, note: "Your turn is coming. Your timer starts when it's your turn.", buttons: [] },
       "Locked in": { t: "screen", id: "lt_round_1", title: "What do you do?", bg: "party", locked: "FIGHT", info: info([WPN, BAG]), rl: 5, buttons: [] },
-      "Result": { t: "screen", id: "out1", title: "Your outcome", bg: "party", text: "You grab the machete and wait beside the door.\n\nWhen it bursts open you swing first. The thing in the hallway goes down, but not before its nails rake your arm.\n\n-12 HP. Combat XP +1.", info: info([WPN, BAG]), rl: 5, buttons: [] },
+      "Result": { t: "screen", id: "out1", title: "Your outcome", bg: "party", text: "You grab the machete and wait beside the door.\n\nWhen it bursts open you swing first. The thing in the hallway goes down, but not before its nails rake your arm.\n\n-12 HP. Combat XP +1.", info: ["HP: 60 / 100", WPN, BAG].concat(players), rl: 5, buttons: [] },
       "Where now?": { t: "screen", id: "dest", title: "Where now?", bg: "hotel", text: "The hallway is clear for now. Two ways out.", info: info([WPN, BAG]), rl: 5, buttons: [
         { id: "exit_0", label: "THE HOTEL", sub: "Down the fire escape (danger: medium, 2 stops to the train)" },
         { id: "exit_1", label: "THE SUBWAY", sub: "Through the lobby (danger: high, 1 stop to the train)" } ] },
@@ -829,7 +931,7 @@
         b.classList.add("on");
         var v = S[k];
         if (!v) { currentScreen = null; $("roster").classList.add("hidden"); setScene(""); $("join-btn").disabled = false; show("view-join"); return; }
-        if (v.toast) { toast(v.toast); return; }
+        if (v.toast) { handle({ t: "toast", text: v.toast }); return; }
         setStatus(true, me.name + " · " + me.code);
         handle({ t: "roster", players: R });
         if (v.wait) { currentScreen = null; wait(v.wait[0], v.wait[1]); return; }
