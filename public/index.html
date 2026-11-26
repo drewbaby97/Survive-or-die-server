@@ -2,156 +2,331 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#120d0a">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0908">
 <title>Survive or Die</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #120d0a;
-    --panel: #1f1712;
-    --panel-2: #2a1f18;
-    --line: #4a3a2c;
-    --text: #f2ead8;
-    --muted: #b3a690;
-    --accent: #f2c230;
-    --danger: #e0473a;
-    --ok: #5cc46a;
+    --bg: #0b0908;
+    --panel: rgba(28, 22, 19, 0.88);
+    --panel-2: rgba(40, 31, 26, 0.92);
+    --line: rgba(255, 235, 210, 0.12);
+    --text: #f3ece0;
+    --story: #e4dccd;
+    --muted: #a99d8a;
+    --blood: #d8322a;
+    --blood-dim: #6e1410;
+    --amber: #f2b230;
+    --ok: #4fc068;
+    --fight: #d8322a;
+    --run: #f2b230;
+    --hide: #3f8fe0;
+    --search: #3fb56a;
+    --tool: #ef7a2b;
+    --help: #2bb5a8;
+    --item: #9b6be0;
+    --head: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
     background: var(--bg);
     color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 17px;
-    display: flex;
-    flex-direction: column;
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    min-height: 100vh;
+    overflow-x: hidden;
   }
+
+  /* ---------- atmosphere: scene picture, vignette, grain ---------- */
+  #scene {
+    position: fixed; inset: -20px; z-index: 0;
+    background-size: cover; background-position: center;
+    filter: blur(3px) saturate(0.7) brightness(0.45);
+    opacity: 0; transition: opacity 1.2s ease;
+  }
+  #scene.on { opacity: 1; }
+  .vignette {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(216, 50, 42, 0.16), transparent 55%),
+      radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(0, 0, 0, 0.85) 100%);
+  }
+  .grain {
+    position: fixed; inset: -50%; z-index: 2; pointer-events: none; opacity: 0.09;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    animation: grain 0.8s steps(4) infinite;
+  }
+  @keyframes grain {
+    0% { transform: translate(0, 0); } 25% { transform: translate(-3%, 2%); }
+    50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -1%); }
+  }
+  .wrap { position: relative; z-index: 3; display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* ---------- header + roster ---------- */
   header {
-    padding: 14px 16px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: linear-gradient(rgba(11, 9, 8, 0.95), rgba(11, 9, 8, 0.6));
     border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   }
-  header .logo { font-weight: 800; letter-spacing: 0.08em; color: var(--accent); font-size: 15px; }
-  header .who { color: var(--muted); font-size: 14px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--danger); vertical-align: middle; }
-  .dot.on { background: var(--ok); }
-  main { flex: 1; padding: 20px 16px 28px; max-width: 520px; width: 100%; margin: 0 auto; }
-  h1 { font-size: 26px; margin: 4px 0 10px; line-height: 1.15; }
-  p { color: var(--muted); line-height: 1.45; margin: 0 0 14px; white-space: pre-wrap; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
-  input {
-    width: 100%;
-    padding: 14px;
-    font-size: 20px;
-    border-radius: 10px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-    color: var(--text);
-    outline: none;
+  .logo { font-family: var(--head); font-size: 24px; letter-spacing: 0.06em; line-height: 1; }
+  .logo span { color: var(--blood); }
+  .who {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 13px; color: var(--muted); max-width: 55%;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
+    padding: 5px 10px; border-radius: 99px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  input:focus { border-color: var(--accent); }
-  #code { text-transform: uppercase; letter-spacing: 0.3em; font-weight: 700; }
-  button {
-    font: inherit;
-    cursor: pointer;
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blood); box-shadow: 0 0 8px var(--blood); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  #roster {
+    display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px 2px;
+    scrollbar-width: none;
   }
+  #roster::-webkit-scrollbar { display: none; }
+  .mate {
+    flex: none; min-width: 92px; padding: 7px 9px 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .mate.me { border-color: rgba(242, 178, 48, 0.6); }
+  .mate .n { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+  .mate .h { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .mate.dead { opacity: 0.45; }
+  .mate.dead .n { text-decoration: line-through; }
+  .bar { height: 5px; background: rgba(255, 255, 255, 0.1); border-radius: 9px; overflow: hidden; margin-top: 5px; }
+  .bar i { display: block; height: 100%; border-radius: 9px; transition: width 0.6s ease, background 0.6s; }
+
+  main { flex: 1; width: 100%; max-width: 520px; margin: 0 auto; padding: 14px 16px calc(36px + env(safe-area-inset-bottom)); }
+
+  /* ---------- type ---------- */
+  h1 {
+    font-family: var(--head); font-weight: 400;
+    font-size: 40px; line-height: 0.95; letter-spacing: 0.02em;
+    margin: 8px 0 12px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
+  }
+  p { line-height: 1.5; margin: 0 0 14px; white-space: pre-wrap; }
+  .muted { color: var(--muted); }
+
+  .story {
+    background: var(--panel); border: 1px solid var(--line);
+    border-left: 3px solid var(--blood);
+    border-radius: 4px 12px 12px 4px;
+    padding: 14px 15px; margin: 0 0 14px;
+    color: var(--story); font-size: 16px; line-height: 1.55;
+    white-space: pre-wrap; max-height: 46vh; overflow-y: auto;
+  }
+  .story:empty { display: none; }
+  /* While choosing, keep the story short so the buttons stay close
+     (it scrolls inside; a fade shows there is more) */
+  .story.short {
+    max-height: 30vh;
+    -webkit-mask-image: linear-gradient(#000 78%, transparent);
+    mask-image: linear-gradient(#000 78%, transparent);
+    padding-bottom: 28px;
+  }
+  .story.short.end { -webkit-mask-image: none; mask-image: none; }
+
+  /* ---------- your turn + timer ---------- */
+  .turn {
+    display: flex; align-items: center; gap: 10px;
+    background: linear-gradient(90deg, var(--blood), #a3201a);
+    color: #fff; font-family: var(--head); font-size: 22px; letter-spacing: 0.08em;
+    padding: 9px 14px 7px; border-radius: 10px; margin: 4px 0 10px;
+    box-shadow: 0 0 28px rgba(216, 50, 42, 0.45);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .turn .pip { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+  @keyframes pulse { 50% { box-shadow: 0 0 6px rgba(216, 50, 42, 0.2); } }
+  .timer { height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 9px; overflow: hidden; margin: -2px 0 12px; }
+  .timer i { display: block; height: 100%; width: 100%; background: var(--amber); transition: width 1s linear, background 0.4s; }
+  .timer i.low { background: var(--blood); }
+
+  /* ---------- player card ---------- */
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; margin: 0 0 14px;
+  }
+  .hp-row { display: flex; align-items: baseline; justify-content: space-between; }
+  .hp-num { font-family: var(--head); font-size: 30px; line-height: 1; }
+  .hp-num small { font-size: 16px; color: var(--muted); }
+  .lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+  .card .bar { height: 8px; margin: 6px 0 10px; }
+  .weapon { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .weapon b { font-family: var(--head); font-size: 22px; font-weight: 400; letter-spacing: 0.04em; margin-right: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 99px;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); color: var(--text);
+  }
+  .chip.lv { color: var(--amber); border-color: rgba(242, 178, 48, 0.35); }
+  .chip.bad { color: #ff8a80; border-color: rgba(216, 50, 42, 0.5); background: rgba(216, 50, 42, 0.12); }
+  .chip.item { color: #cdb3ff; border-color: rgba(155, 107, 224, 0.45); }
+  .card .extra { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .card .row + .row { margin-top: 8px; }
+
+  /* ---------- buttons ---------- */
+  button { font: inherit; cursor: pointer; }
+  .group-h { margin: 18px 0 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .btn {
-    display: block;
-    width: 100%;
-    margin-top: 12px;
-    padding: 16px 14px;
-    border-radius: 12px;
-    border: 2px solid var(--line);
-    background: var(--panel-2);
-    color: var(--text);
-    font-size: 19px;
-    font-weight: 700;
-    text-align: left;
+    position: relative; display: block; width: 100%;
+    padding: 14px 14px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+    font-size: 17px; font-weight: 800; letter-spacing: 0.02em; text-align: left;
+    transition: transform 0.08s ease, filter 0.15s;
   }
-  .btn small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); margin-top: 4px; }
-  .btn:active { transform: scale(0.98); }
-  .btn.primary { background: var(--accent); color: #1a1208; border-color: var(--accent); text-align: center; }
-  .btn.danger { border-color: var(--danger); }
-  .btn:disabled { opacity: 0.4; }
-  .info {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 12px 14px;
-    margin: 0 0 14px;
-    font-size: 15px;
+  .list .btn + .btn { margin-top: 8px; }
+  .btn small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 4px; letter-spacing: 0; line-height: 1.35; }
+  .btn:active { transform: scale(0.97); filter: brightness(1.2); }
+  .btn:disabled { opacity: 0.35; filter: grayscale(0.8); }
+
+  /* Big action tiles */
+  .tile {
+    --c: var(--muted);
+    min-height: 112px; padding: 14px 12px 12px;
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    background:
+      linear-gradient(160deg, color-mix(in srgb, var(--c) 30%, transparent), transparent 70%),
+      var(--panel-2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
-  .info div { padding: 3px 0; }
-  .err { color: var(--danger); min-height: 22px; margin-top: 12px; }
+  .tile .ic { width: 30px; height: 30px; color: var(--c); display: block; margin-bottom: 8px; }
+  .tile .lab { font-family: var(--head); font-weight: 400; font-size: 27px; letter-spacing: 0.05em; line-height: 1; }
+  .tile.wide { grid-column: 1 / -1; min-height: 0; display: flex; gap: 12px; align-items: center; }
+  .tile.wide .ic { margin: 0; flex: none; }
+  .c-fight { --c: var(--fight); } .c-run { --c: var(--run); } .c-hide { --c: var(--hide); }
+  .c-search { --c: var(--search); } .c-tool { --c: var(--tool); } .c-help { --c: var(--help); }
+  .c-item { --c: var(--item); }
+
+  /* Smaller rows: items, people, routes */
+  .row-btn { border-left: 3px solid var(--c, var(--line)); padding: 12px 14px; font-size: 15px; }
+  .route { --c: var(--amber); display: flex; align-items: center; gap: 12px; }
+  .route .arrow { flex: none; font-family: var(--head); font-size: 28px; color: var(--amber); line-height: 1; }
+  .btn.primary {
+    background: var(--blood); border-color: var(--blood); color: #fff;
+    text-align: center; font-family: var(--head); font-weight: 400; font-size: 26px; letter-spacing: 0.1em;
+    box-shadow: 0 6px 24px rgba(216, 50, 42, 0.35);
+  }
+
+  /* ---------- locked ---------- */
   .locked {
-    margin-top: 18px;
-    padding: 16px;
-    border: 2px dashed var(--accent);
-    border-radius: 12px;
-    text-align: center;
+    margin-top: 6px; padding: 22px 16px; text-align: center;
+    border: 1px solid rgba(242, 178, 48, 0.4); border-radius: 14px;
+    background: radial-gradient(circle at 50% 0%, rgba(242, 178, 48, 0.15), transparent 70%), var(--panel);
   }
-  .locked b { color: var(--accent); }
-  .center { text-align: center; padding-top: 40px; }
+  .locked .check {
+    width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--amber); color: #1a1208;
+    animation: pop 0.35s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  .locked .what { font-family: var(--head); font-size: 30px; letter-spacing: 0.05em; color: var(--amber); line-height: 1; margin: 4px 0 6px; }
+  @keyframes pop { from { transform: scale(0.2); opacity: 0; } }
+
+  /* ---------- join / wait ---------- */
+  .hero { padding-top: 6vh; }
+  .hero h1 { font-size: 56px; margin-bottom: 4px; }
+  .hero h1 span { color: var(--blood); display: block; }
+  .tag { color: var(--muted); margin-bottom: 26px; }
+  label.f { display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.16em; color: var(--muted); margin: 18px 0 7px; text-transform: uppercase; }
+  input {
+    width: 100%; padding: 14px; font-size: 20px; font-family: inherit;
+    border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); outline: none;
+  }
+  input:focus { border-color: var(--blood); box-shadow: 0 0 0 3px rgba(216, 50, 42, 0.25); }
+  #code { text-transform: uppercase; letter-spacing: 0.5em; text-align: center; font-family: var(--head); font-size: 40px; padding: 10px 0 6px 0.5em; }
+  .err { color: #ff8a80; min-height: 22px; margin-top: 12px; font-size: 14px; }
+  .center { text-align: center; padding-top: 14vh; }
   .spinner {
-    width: 34px; height: 34px; margin: 0 auto 18px;
-    border: 4px solid var(--line); border-top-color: var(--accent);
+    width: 44px; height: 44px; margin: 0 auto 22px;
+    border: 3px solid rgba(255, 255, 255, 0.1); border-top-color: var(--blood);
     border-radius: 50%; animation: spin 0.9s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .note { font-size: 13px; color: var(--muted); text-align: center; margin-top: 16px; }
+  .note:empty { display: none; }
+
   .hidden { display: none !important; }
+  .fade-in { animation: fadein 0.35s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(8px); } }
+
   .toast {
-    position: fixed; left: 16px; right: 16px; bottom: 18px;
+    position: fixed; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 20;
     max-width: 488px; margin: 0 auto;
-    background: var(--panel-2); border: 1px solid var(--accent);
-    border-radius: 10px; padding: 12px 14px; text-align: center;
+    background: rgba(20, 15, 12, 0.96); border: 1px solid var(--amber);
+    border-radius: 12px; padding: 13px 14px; text-align: center; font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    animation: slideup 0.3s ease;
   }
+  @keyframes slideup { from { transform: translateY(30px); opacity: 0; } }
+
+  /* demo controls (only with ?demo) */
+  #demo {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    display: flex; gap: 6px; overflow-x: auto; padding: 8px;
+    background: rgba(0, 0, 0, 0.92); border-top: 1px solid #333;
+  }
+  #demo button { flex: none; background: #222; color: #ddd; border: 1px solid #444; border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+  #demo button.on { background: var(--amber); color: #111; }
+  body.demo main { padding-bottom: 90px; }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="logo">SURVIVE OR DIE</div>
-  <div class="who"><span id="dot" class="dot"></span><span id="who">Not connected</span></div>
-</header>
+<div id="scene"></div>
+<div class="vignette"></div>
+<div class="grain"></div>
 
-<main>
+<div class="wrap">
+  <header>
+    <div class="logo">SURVIVE <span>OR</span> DIE</div>
+    <div class="who"><span id="dot" class="dot"></span><span id="who">Not connected</span></div>
+  </header>
+  <div id="roster" class="hidden"></div>
 
-  <!-- JOIN -->
-  <section id="view-join">
-    <h1>Join a game</h1>
-    <p>Enter the room code shown on the host's screen.</p>
-    <form id="join-form" autocomplete="off">
-      <label for="code">Room code</label>
-      <input id="code" maxlength="4" inputmode="text" autocapitalize="characters" required>
-      <label for="name">Your name</label>
-      <input id="name" maxlength="16" required>
-      <button class="btn primary" type="submit" id="join-btn">JOIN</button>
-      <div class="err" id="join-err"></div>
-    </form>
-  </section>
+  <main>
+    <!-- JOIN -->
+    <section id="view-join" class="hero">
+      <h1>Survive<span>or die</span></h1>
+      <div class="tag">Enter the room code from the host's screen.</div>
+      <form id="join-form" autocomplete="off">
+        <label class="f" for="code">Room code</label>
+        <input id="code" maxlength="4" inputmode="text" autocapitalize="characters" required>
+        <label class="f" for="name">Your name</label>
+        <input id="name" maxlength="16" required>
+        <button class="btn primary" type="submit" id="join-btn" style="margin-top:22px">JOIN</button>
+        <div class="err" id="join-err"></div>
+      </form>
+    </section>
 
-  <!-- CONNECTING / WAITING -->
-  <section id="view-wait" class="hidden center">
-    <div class="spinner"></div>
-    <h1 id="wait-title">Connecting…</h1>
-    <p id="wait-text">The server may take up to a minute to wake up.</p>
-  </section>
+    <!-- CONNECTING / WAITING -->
+    <section id="view-wait" class="hidden center">
+      <div class="spinner"></div>
+      <h1 id="wait-title">Connecting…</h1>
+      <p id="wait-text" class="muted">The server may take up to a minute to wake up.</p>
+    </section>
 
-  <!-- HOST-DRIVEN SCREEN -->
-  <section id="view-screen" class="hidden">
-    <h1 id="s-title"></h1>
-    <p id="s-text"></p>
-    <div id="s-info" class="info hidden"></div>
-    <div id="s-buttons"></div>
-    <div id="s-locked" class="locked hidden"></div>
-    <p id="s-note" style="margin-top:16px"></p>
-  </section>
-
-</main>
+    <!-- HOST-DRIVEN SCREEN -->
+    <section id="view-screen" class="hidden">
+      <div id="s-turn" class="turn hidden"><span class="pip"></span>YOUR TURN</div>
+      <div id="s-timer" class="timer hidden"><i></i></div>
+      <h1 id="s-title"></h1>
+      <div id="s-text" class="story"></div>
+      <div id="s-card" class="card hidden"></div>
+      <div id="s-buttons"></div>
+      <div id="s-locked" class="locked hidden"></div>
+      <div id="s-note" class="note"></div>
+    </section>
+  </main>
+</div>
 
 <div id="toast" class="toast hidden"></div>
 
@@ -165,16 +340,20 @@
   function drop(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
   var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var DEMO = params.has("demo");
 
   var ws = null;
   var me = { pid: load("sod_pid"), code: load("sod_code"), name: load("sod_name") };
   var wantJoin = false;
   var retry = 0;
   var currentScreen = null;
+  var lastScreenId = "";
+  var hadButtons = false;
+  var roster = null;
   var toastTimer = null;
+  var timerTick = null;
 
-  // Prefill from link (?code=ABCD) or last game
-  var params = new URLSearchParams(location.search);
   $("code").value = (params.get("code") || me.code || "").toUpperCase();
   $("name").value = me.name || "";
 
@@ -182,6 +361,7 @@
     ["view-join", "view-wait", "view-screen"].forEach(function (v) {
       $(v).classList.toggle("hidden", v !== view);
     });
+    $(view).classList.remove("fade-in"); void $(view).offsetWidth; $(view).classList.add("fade-in");
   }
 
   function setStatus(on, text) {
@@ -190,10 +370,11 @@
   }
 
   function toast(text) {
-    $("toast").textContent = text;
-    $("toast").classList.remove("hidden");
+    var t = $("toast");
+    t.textContent = text;
+    t.classList.add("hidden"); void t.offsetWidth; t.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { $("toast").classList.add("hidden"); }, 3500);
+    toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 3500);
   }
 
   function wait(title, text) {
@@ -202,7 +383,12 @@
     show("view-wait");
   }
 
+  function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+
   function send(obj) {
+    if (DEMO) return;
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
   }
 
@@ -213,17 +399,13 @@
 
     ws.onopen = function () {
       retry = 0;
-      if (wantJoin) {
-        send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined });
-      }
+      if (wantJoin) send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined });
     };
-
     ws.onmessage = function (ev) {
       var msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
       handle(msg);
     };
-
     ws.onclose = function () {
       setStatus(false, wantJoin ? "Reconnecting…" : "Not connected");
       if (wantJoin) {
@@ -232,6 +414,19 @@
         setTimeout(connect, 500 * retry);
       }
     };
+  }
+
+  function backToJoin(err) {
+    wantJoin = false;
+    currentScreen = null;
+    drop("sod_pid");
+    me.pid = "";
+    setStatus(false, "Not connected");
+    $("join-err").textContent = err;
+    $("join-btn").disabled = false;
+    $("roster").classList.add("hidden");
+    setScene("");
+    show("view-join");
   }
 
   function handle(msg) {
@@ -243,102 +438,300 @@
         if (!currentScreen) wait("You're in!", "Watch the host's screen. Your choices will appear here.");
         else renderScreen(currentScreen);
         break;
-
-      case "error":
-        wantJoin = false;
-        currentScreen = null;
-        drop("sod_pid");
-        me.pid = "";
-        setStatus(false, "Not connected");
-        $("join-err").textContent = msg.text || "Something went wrong.";
-        $("join-btn").disabled = false;
-        show("view-join");
-        break;
-
-      case "kicked":
-        wantJoin = false;
-        currentScreen = null;
-        drop("sod_pid");
-        me.pid = "";
-        setStatus(false, "Not connected");
-        $("join-err").textContent = "The host removed you from the game.";
-        $("join-btn").disabled = false;
-        show("view-join");
-        break;
-
-      case "host_gone":
-        toast("The host lost connection. Waiting for them to come back…");
-        break;
-
-      case "host_back":
-        toast("The host is back.");
-        break;
-
+      case "error":  backToJoin(msg.text || "Something went wrong."); break;
+      case "kicked": backToJoin("The host removed you from the game."); break;
+      case "host_gone": toast("The host lost connection. Waiting for them to come back…"); break;
+      case "host_back": toast("The host is back."); break;
       case "screen":
         currentScreen = msg;
         renderScreen(msg);
         break;
-
-      case "toast":
-        toast(msg.text || "");
+      case "roster":
+        roster = msg.players || [];
+        renderRoster();
+        if (currentScreen) renderScreen(currentScreen, true);
         break;
-
-      case "pong":
-        break;
+      case "toast": toast(msg.text || ""); break;
     }
+  }
+
+  // ---------- roster strip ----------
+  function hpColor(hp) {
+    return hp > 60 ? "var(--ok)" : (hp > 30 ? "var(--amber)" : "var(--blood)");
+  }
+
+  function renderRoster() {
+    var box = $("roster");
+    box.innerHTML = "";
+    if (!roster || !roster.length) { box.classList.add("hidden"); return; }
+    roster.forEach(function (p) {
+      var hp = Math.max(0, Math.min(100, p.hp | 0));
+      var d = document.createElement("div");
+      d.className = "mate" + (p.a ? "" : " dead") + (p.n === me.name ? " me" : "");
+      var n = document.createElement("div"); n.className = "n"; n.textContent = p.n + (p.n === me.name ? " (you)" : "");
+      var h = document.createElement("div"); h.className = "h"; h.textContent = p.a ? hp + " HP" : "DEAD";
+      var bar = document.createElement("div"); bar.className = "bar";
+      var fill = document.createElement("i");
+      fill.style.width = (p.a ? hp : 0) + "%";
+      fill.style.background = hpColor(hp);
+      bar.appendChild(fill);
+      d.appendChild(n); d.appendChild(h); d.appendChild(bar);
+      box.appendChild(d);
+    });
+    box.classList.remove("hidden");
+  }
+
+  // ---------- scene picture (optional "bg" key from the host) ----------
+  var sceneKey = "";
+  function setScene(key) {
+    if (key === sceneKey) return;
+    sceneKey = key;
+    var el = $("scene");
+    if (!key) { el.classList.remove("on"); return; }
+    var url = (DEMO ? "bg/" : "/bg/") + key + ".jpg";
+    var img = new Image();
+    img.onload = function () {
+      if (sceneKey !== key) return;
+      el.style.backgroundImage = "url('" + url + "')";
+      el.classList.add("on");
+    };
+    img.src = url;
+  }
+
+  // ---------- player card from the info lines ----------
+  // Info lines arrive as plain text. Known shapes become a card;
+  // anything else is kept as a plain line underneath.
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function chip(text, cls) { return el("span", "chip" + (cls ? " " + cls : ""), text); }
+
+  function renderCard(lines) {
+    var card = $("s-card");
+    card.innerHTML = "";
+    if (!lines.length) { card.classList.add("hidden"); return; }
+
+    lines.forEach(function (line) {
+      var m;
+      var row = el("div", "row");
+
+      if ((m = /^HP:\s*(\d+)\s*\/\s*(\d+)/.exec(line))) {
+        var hp = +m[1], max = +m[2] || 100;
+        var top = el("div", "hp-row");
+        top.appendChild(el("span", "lbl", "Health"));
+        var num = el("span", "hp-num", String(hp));
+        num.appendChild(el("small", null, " / " + max));
+        top.appendChild(num);
+        var bar = el("div", "bar"); var fill = el("i");
+        fill.style.width = Math.min(100, hp / max * 100) + "%";
+        fill.style.background = hpColor(hp / max * 100);
+        bar.appendChild(fill);
+        row.appendChild(top); row.appendChild(bar);
+      }
+      else if (/Combat Lv\d/.test(line)) {
+        var parts = line.split(/\s{2,}/);
+        var w = el("div", "weapon");
+        w.appendChild(el("b", null, parts[0]));
+        parts.slice(1).forEach(function (p) { w.appendChild(chip(p, /Lv\d/.test(p) ? "lv" : "")); });
+        row.appendChild(w);
+      }
+      else if (/^Bag:/.test(line)) {
+        var segs = line.split(/\s*\|\s*/);
+        var c = el("div", "chips");
+        segs.forEach(function (seg) {
+          var mm;
+          if ((mm = /^Bag:\s*(.*)$/.exec(seg))) {
+            var items = mm[1].trim();
+            if (!items || items === "empty") c.appendChild(chip("Bag empty"));
+            else items.split(/\s*,\s*/).forEach(function (it) { c.appendChild(chip(it, "item")); });
+          } else if ((mm = /^Injured:\s*(.*)$/.exec(seg))) {
+            mm[1].split(/\s*,\s*/).forEach(function (it) { if (it) c.appendChild(chip(it, "bad")); });
+          } else if (seg.trim()) {
+            c.appendChild(chip(seg.trim(), "bad"));
+          }
+        });
+        row.appendChild(c);
+      }
+      else {
+        row.appendChild(el("div", "extra", line));
+      }
+      card.appendChild(row);
+    });
+    card.classList.remove("hidden");
+  }
+
+  // ---------- buttons ----------
+  var ICONS = {
+    fight:  '<path d="M4 20l6-6M14.5 3.5L20 2l-1.5 5.5L9 17l-3-3z M6 14l4 4M3 21l2-2"/>',
+    run:    '<circle cx="15" cy="4" r="2"/><path d="M9 21l3-6 3 2v5M6 12l3-4 4 1 3 4 3 1M12 9l-2 6"/>',
+    hide:   '<path d="M2 12s4-7 10-7c2 0 4 .8 5.5 1.8M22 12s-4 7-10 7c-2 0-4-.8-5.5-1.8M3 3l18 18M9.5 9.5a3.5 3.5 0 0 0 5 5"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/>',
+    tool:   '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+    help:   '<path d="M12 21s-7-4.5-9.5-9A5 5 0 0 1 12 6a5 5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z"/>',
+    wait:   '<path d="M3 18h18M5 18v-5a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M8 10V7"/>',
+    attack: '<path d="M4 20l6-6M14.5 3.5L20 2l-1.5 5.5L9 17l-3-3z"/>',
+    outwit: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/>',
+    brace:  '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/>'
+  };
+
+  function icon(name) {
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + '</svg>';
+  }
+
+  // Which family a button belongs to, from its id
+  function kind(b) {
+    var id = String(b.id || "");
+    var map = { fight: "fight", run: "run", hide: "hide", search: "search", tool: "tool", help: "help",
+                wait: "wait", psearch: "search" };
+    if (map[id]) return { group: "act", color: map[id] === "wait" ? "search" : map[id], icon: map[id] };
+    if (/^sda_/.test(id)) return { group: "duel", color: "fight", icon: "attack" };
+    if (/^sdo_/.test(id)) return { group: "duel", color: "item", icon: "outwit" };
+    if (id === "sdb")     return { group: "duel", color: "hide", icon: "brace" };
+    if (/^(item_|pgive_|pclue)/.test(id)) return { group: "item", color: "item" };
+    if (/^(pteam_|pbait_|pcover_|pshare_)/.test(id)) return { group: "people", color: "help" };
+    if (/^exit_/.test(id)) return { group: "route" };
+    return { group: "other" };
+  }
+
+  var GROUP_TITLE = { item: "Your bag", people: "With the others", route: "" };
+
+  function makeButton(b, k, s) {
+    var btn = document.createElement("button");
+    btn.disabled = !!b.disabled;
+
+    if (k.group === "act" || k.group === "duel") {
+      btn.className = "btn tile c-" + k.color + (k.group === "duel" ? " wide" : "");
+      btn.innerHTML = icon(k.icon);
+      var wrapEl = el("div");
+      wrapEl.appendChild(el("div", "lab", b.label));
+      if (b.sub) wrapEl.appendChild(el("small", null, b.sub));
+      btn.appendChild(wrapEl);
+    } else if (k.group === "route") {
+      btn.className = "btn row-btn route";
+      btn.appendChild(el("span", "arrow", "→"));
+      var r = el("div"); r.appendChild(el("div", null, b.label));
+      if (b.sub) r.appendChild(el("small", null, b.sub));
+      btn.appendChild(r);
+    } else if (k.group === "item" || k.group === "people") {
+      btn.className = "btn row-btn c-" + k.color;
+      btn.textContent = b.label;
+      if (b.sub) btn.appendChild(el("small", null, b.sub));
+    } else {
+      btn.className = "btn" + (b.style ? " " + b.style : "");
+      btn.textContent = b.label;
+      if (b.sub) btn.appendChild(el("small", null, b.sub));
+    }
+
+    btn.onclick = function () {
+      buzz(25);
+      send({ t: "press", screen: s.id, button: b.id });
+      s.locked = b.label;
+      renderScreen(s, true);
+    };
+    return btn;
+  }
+
+  function renderButtons(s) {
+    var box = $("s-buttons");
+    box.innerHTML = "";
+    var groups = {}, order = [];
+    (s.buttons || []).forEach(function (b) {
+      var k = kind(b);
+      if (!groups[k.group]) { groups[k.group] = []; order.push(k.group); }
+      groups[k.group].push({ b: b, k: k });
+    });
+
+    order.forEach(function (g, gi) {
+      var title = GROUP_TITLE[g];
+      if (title && order.length > 1) box.appendChild(el("div", "lbl group-h", title));
+      var holder = el("div", (g === "act" || g === "duel") ? "grid" : "list");
+      if (gi > 0 && !title) holder.style.marginTop = "10px";
+      groups[g].forEach(function (x) { holder.appendChild(makeButton(x.b, x.k, s)); });
+      // An odd tile out stretches across the row
+      if (g === "act" && groups[g].length % 2 === 1) holder.lastChild.classList.add("wide");
+      box.appendChild(holder);
+    });
+  }
+
+  // ---------- turn timer (from the host's "You have N seconds." note) ----------
+  var timerStart = 0, timerLen = 0, timerFor = "";
+  function startTimer(s) {
+    clearInterval(timerTick);
+    var bar = $("s-timer");
+    var m = /You have (\d+) seconds/.exec(s.note || "");
+    if (!m || s.locked || !(s.buttons || []).length) { bar.classList.add("hidden"); timerFor = ""; return; }
+    if (timerFor !== s.id) { timerFor = s.id; timerStart = Date.now(); timerLen = +m[1]; }
+    bar.classList.remove("hidden");
+    var fill = bar.querySelector("i");
+    function tick() {
+      var left = Math.max(0, timerLen - (Date.now() - timerStart) / 1000);
+      fill.style.width = (left / timerLen * 100) + "%";
+      fill.classList.toggle("low", left <= 10);
+      $("s-note").textContent = Math.ceil(left) + " seconds left";
+      if (left <= 0) clearInterval(timerTick);
+    }
+    tick();
+    timerTick = setInterval(tick, 500);
   }
 
   // ---------- host-driven screens ----------
-  // {t:"screen", id, title, text, info:[...], buttons:[{id,label,sub,disabled,style}], note, locked}
-  function renderScreen(s) {
+  // {t:"screen", id, title, text, info:[...], rl, buttons:[{id,label,sub,disabled,style}], note, locked, bg}
+  function renderScreen(s, quiet) {
     $("s-title").textContent = s.title || "";
     $("s-text").textContent = s.text || "";
+    $("s-text").scrollTop = 0;
     $("s-note").textContent = s.note || "";
+    setScene(s.bg || "");
 
-    var info = $("s-info");
-    info.innerHTML = "";
-    if (s.info && s.info.length) {
-      s.info.forEach(function (line) {
-        var d = document.createElement("div");
-        d.textContent = line;
-        info.appendChild(d);
-      });
-      info.classList.remove("hidden");
-    } else {
-      info.classList.add("hidden");
-    }
+    // The last "rl" info lines are everyone's HP: shown by the roster strip instead
+    var info = (s.info || []).slice();
+    var rl = s.rl | 0;
+    if (rl > 0 && roster && roster.length) info = info.slice(0, Math.max(0, info.length - rl));
+    renderCard(info);
 
-    var box = $("s-buttons");
-    box.innerHTML = "";
     var lockedBox = $("s-locked");
+    var choosing = !s.locked && (s.buttons || []).some(function (b) { return !b.disabled; });
+
+    // "Your turn": a new screen with buttons to press
+    var story = $("s-text");
+    story.classList.toggle("short", choosing);
+    requestAnimationFrame(function () {
+      story.classList.toggle("end", story.scrollHeight <= story.clientHeight + 4);
+    });
+
+    var fresh = choosing && (s.id !== lastScreenId || !hadButtons);
+    $("s-turn").classList.toggle("hidden", !choosing);
+    if (fresh && !quiet) buzz([120, 60, 120]);
+    lastScreenId = s.id;
+    hadButtons = choosing;
 
     if (s.locked) {
-      lockedBox.innerHTML = "Locked in: <b></b><br><span style='color:var(--muted)'>Waiting for the host…</span>";
-      lockedBox.querySelector("b").textContent = s.locked;
+      $("s-buttons").innerHTML = "";
+      lockedBox.innerHTML = "";
+      var c = el("div", "check");
+      c.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+      lockedBox.appendChild(c);
+      lockedBox.appendChild(el("div", "lbl", "Locked in"));
+      lockedBox.appendChild(el("div", "what", s.locked));
+      lockedBox.appendChild(el("div", "muted", "Waiting for the host…"));
       lockedBox.classList.remove("hidden");
     } else {
       lockedBox.classList.add("hidden");
-      (s.buttons || []).forEach(function (b) {
-        var el = document.createElement("button");
-        el.className = "btn" + (b.style ? " " + b.style : "");
-        el.disabled = !!b.disabled;
-        el.textContent = b.label;
-        if (b.sub) {
-          var sm = document.createElement("small");
-          sm.textContent = b.sub;
-          el.appendChild(sm);
-        }
-        el.onclick = function () {
-          send({ t: "press", screen: s.id, button: b.id });
-          s.locked = b.label;
-          renderScreen(s);
-        };
-        box.appendChild(el);
-      });
+      renderButtons(s);
     }
 
-    show("view-screen");
+    startTimer(s);
+    if (!quiet || $("view-screen").classList.contains("hidden")) show("view-screen");
   }
+
+  $("s-text").addEventListener("scroll", function () {
+    var t = this;
+    t.classList.toggle("end", t.scrollTop + t.clientHeight >= t.scrollHeight - 4);
+  });
 
   // ---------- join form ----------
   $("join-form").onsubmit = function (e) {
@@ -348,7 +741,6 @@
     if (code.length !== 4) { $("join-err").textContent = "Room codes are 4 letters."; return; }
     if (!name) { $("join-err").textContent = "Please enter a name."; return; }
 
-    // New room or new name = new player id
     if (code !== me.code || name !== me.name) { me.pid = ""; drop("sod_pid"); }
 
     me.code = code; me.name = name;
@@ -357,9 +749,12 @@
     wantJoin = true;
     wait("Connecting…", "The server may take up to a minute to wake up.");
 
+    if (DEMO) { setTimeout(function () { handle({ t: "joined", pid: "demo", name: name, code: code }); }, 900); return; }
     if (ws && ws.readyState === 1) send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined });
     else if (!ws || ws.readyState > 1) connect();
   };
+
+  if (DEMO) { startDemo(); return; }
 
   // Rejoin automatically after a refresh if we were in a game
   if (me.pid && me.code && me.name) {
@@ -368,8 +763,82 @@
     connect();
   }
 
-  // Keep-alive
   setInterval(function () { send({ t: "ping" }); }, 20000);
+
+
+  // =================================================================
+  // DEMO (?demo): sample screens shaped like the ones the game sends
+  // =================================================================
+  function startDemo() {
+    document.body.classList.add("demo");
+    me.name = "Drew"; me.code = "KTRN";
+
+    var R = [
+      { n: "Drew", hp: 72, a: true }, { n: "Bianca", hp: 100, a: true },
+      { n: "Jeffrey", hp: 28, a: true }, { n: "Sam", hp: 0, a: false }
+    ];
+    var players = ["PLAYERS", "Drew (you):  72 HP", "Bianca:  100 HP", "Jeffrey:  28 HP", "Sam:  DEAD"];
+    function info(extra) { return ["HP: 72 / 100"].concat(extra || []).concat(players); }
+    var WPN = "MACHETE  Combat Lv2  Utility Lv1";
+    var BAG = "Bag: BANDAGE, ENERGY BAR  |  Injured: SPRAINED ANKLE";
+
+    var party = "An hour ago, this was just a party. Music, drinks, and friends packed into a sixth-floor apartment.\n\nThen every phone buzzes with the same emergency alert: STAY INDOORS. LOCK YOUR DOORS. DO NOT APPROACH THE INFECTED.\n\nThe power dies. A scream erupts in the hallway, and something slams into the apartment door hard enough to crack the frame.\n\nThe door buckles again. Whatever is outside is about to get in.";
+
+    var S = {
+      "Join": null,
+      "Waiting": { wait: ["You're in!", "Watch the host's screen. Your choices will appear here."] },
+      "Weapon pick": { t: "screen", id: "lt_weapon", title: "Choose your weapon", bg: "party", text: "Grab something. Anything.", info: [], rl: 0, buttons: [
+        { id: "machete", label: "MACHETE", sub: "FIGHT: hit +3%, cuts fight damage by 7. Light: RUN +3%." },
+        { id: "hatchet", label: "HATCHET", sub: "FIGHT: hit +9%, crit +4%. Heavier: RUN -3%." },
+        { id: "bat", label: "BASEBALL BAT", sub: "FIGHT: hit +6%. Can SMASH a blocked way." },
+        { id: "pistol", label: "PISTOL", sub: "FIGHT: hit +14% while ammo lasts. 6 rounds." } ] },
+      "Your turn": { t: "screen", id: "lt_round_1", title: "What do you do?", bg: "party", text: party, info: info([WPN, BAG]), rl: 5, note: "You have 30 seconds.", buttons: [
+        { id: "fight", label: "FIGHT", sub: "Face the threat" }, { id: "run", label: "RUN", sub: "Escape the danger" },
+        { id: "hide", label: "HIDE", sub: "Avoid being seen" }, { id: "search", label: "SEARCH", sub: "Risk danger for supplies" },
+        { id: "tool", label: "PRY", sub: "Use your weapon as a tool" },
+        { id: "pteam_1", label: "TEAM UP: BIANCA", sub: "No turn used. Works if they pick you too: +10% safe, +1 XP.", no_auto: true },
+        { id: "pbait_1", label: "BAIT: BIANCA", sub: "No turn used. +15% for you, +50% damage for them. Backfire 20%.", no_auto: true },
+        { id: "item_0", label: "USE: BANDAGE", sub: "Heals 15 HP and stops bleeding. (No turn used.)", no_auto: true },
+        { id: "item_1", label: "USE: ENERGY BAR", sub: "+5 HP. (No turn used.)", no_auto: true } ] },
+      "Someone else's turn": { t: "screen", id: "w1", title: "Bianca's turn", bg: "party", text: party + "\n\nOPTIONS: FIGHT, RUN, HIDE, SEARCH", info: info([WPN, BAG]), rl: 5, note: "Your turn is coming. Your timer starts when it's your turn.", buttons: [] },
+      "Locked in": { t: "screen", id: "lt_round_1", title: "What do you do?", bg: "party", locked: "FIGHT", info: info([WPN, BAG]), rl: 5, buttons: [] },
+      "Result": { t: "screen", id: "out1", title: "Your outcome", bg: "party", text: "You grab the machete and wait beside the door.\n\nWhen it bursts open you swing first. The thing in the hallway goes down, but not before its nails rake your arm.\n\n-12 HP. Combat XP +1.", info: info([WPN, BAG]), rl: 5, buttons: [] },
+      "Where now?": { t: "screen", id: "dest", title: "Where now?", bg: "hotel", text: "The hallway is clear for now. Two ways out.", info: info([WPN, BAG]), rl: 5, buttons: [
+        { id: "exit_0", label: "THE HOTEL", sub: "Down the fire escape (danger: medium, 2 stops to the train)" },
+        { id: "exit_1", label: "THE SUBWAY", sub: "Through the lobby (danger: high, 1 stop to the train)" } ] },
+      "Showdown": { t: "screen", id: "sd_1", title: "The Last Door - your move", bg: "last_door", text: "One seat left. Three of you at the door.", info: info([WPN]), rl: 5, buttons: [
+        { id: "sda_1", label: "ATTACK: BIANCA (100)", sub: "Beats OUTWIT. Loses to BRACE." },
+        { id: "sdo_1", label: "OUTWIT: BIANCA (100)", sub: "Beats BRACE. Loses to ATTACK." },
+        { id: "sda_2", label: "ATTACK: JEFFREY (28)", sub: "Beats OUTWIT. Loses to BRACE." },
+        { id: "sdo_2", label: "OUTWIT: JEFFREY (28)", sub: "Beats BRACE. Loses to ATTACK." },
+        { id: "sdb", label: "BRACE", sub: "Beats ATTACK. Loses to OUTWIT." },
+        { id: "item_0", label: "USE: BANDAGE", sub: "Heals 15 HP. (No turn used.)", no_auto: true } ] },
+      "Platform 6": { t: "screen", id: "p6", title: "Platform 6", bg: "platform6", text: "You made it to Platform 6. The train isn't here yet.\n\nOn the platform: Drew, Bianca.\nStill out there: Jeffrey.", info: info([WPN, BAG]), rl: 5, buttons: [
+        { id: "wait", label: "WAIT", sub: "Rest: +10 HP (max 100)" }, { id: "psearch", label: "SEARCH THE PLATFORM", sub: "Items and medical supplies, small risk, no rest" } ] },
+      "Toast": { toast: "Time's up! You chose HIDE." }
+    };
+
+    var bar = document.createElement("div");
+    bar.id = "demo";
+    Object.keys(S).forEach(function (k) {
+      var b = document.createElement("button");
+      b.textContent = k;
+      b.onclick = function () {
+        [].forEach.call(bar.children, function (x) { x.classList.remove("on"); });
+        b.classList.add("on");
+        var v = S[k];
+        if (!v) { currentScreen = null; $("roster").classList.add("hidden"); setScene(""); $("join-btn").disabled = false; show("view-join"); return; }
+        if (v.toast) { toast(v.toast); return; }
+        setStatus(true, me.name + " · " + me.code);
+        handle({ t: "roster", players: R });
+        if (v.wait) { currentScreen = null; wait(v.wait[0], v.wait[1]); return; }
+        handle(JSON.parse(JSON.stringify(v)));
+      };
+      bar.appendChild(b);
+    });
+    document.body.appendChild(bar);
+    bar.children[0].classList.add("on");
+  }
 })();
 </script>
 </body>
