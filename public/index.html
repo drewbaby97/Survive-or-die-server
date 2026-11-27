@@ -759,7 +759,7 @@
     if (/^vote_\d/.test(id)) return { group: "vote", color: "run" };
 
     if (/^(item_|pgive_s|pclue|give_|giveclue_)/.test(id)) return { group: "item", color: "item" };
-    if (/^(pteam_|pbait_|pcover_|pshare_|team_|bait_|cover_|share_|cgive_)/.test(id)) return { group: "people", color: "help" };
+    if (/^(pteam_|pbait_|pcover_|pshare_|team_|bait_|help_|cover_|share_|cgive_)/.test(id)) return { group: "people", color: "help" };
     if (/^exit_/.test(id)) return { group: "route" };
     return { group: "other" };
   }
