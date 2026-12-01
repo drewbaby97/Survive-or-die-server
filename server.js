@@ -14,6 +14,7 @@
 //   {t:"to", pid, msg}                    send msg to one phone
 //   {t:"all", msg}                        send msg to every phone
 //   {t:"kick", pid}                       remove a phone player
+//   {t:"voice", on}                       voice chat allowed in this room or not
 //   {t:"ping"}                            keep-alive -> {t:"pong"}
 //
 // SERVER -> HOST
@@ -24,11 +25,16 @@
 //
 // PHONE -> SERVER
 //   {t:"join", code, name, pid?}          -> {t:"joined", pid, name, code}
+//   {t:"voice_join"} {t:"voice_leave"} {t:"voice_mute", muted} {t:"voice_sig", to, data}
+//                                         voice chat (never sent to the host, see VOICE)
 //   anything else is forwarded to the host as {t:"from", pid, msg}
 //
 // SERVER -> PHONE
 //   {t:"error", text}
 //   {t:"host_gone"} / {t:"host_back"} / {t:"kicked"}
+//   {t:"voice_room", on, n}               is voice allowed, how many are in it
+//   {t:"voice_peers", vid, ice, peers} {t:"voice_in", vid, name, muted} {t:"voice_out", vid}
+//   {t:"voice_sig", from, data} {t:"voice_mute", vid, muted} {t:"voice_end", text}
 //   plus whatever the host sends (e.g. {t:"screen", ...})
 // ============================================================
 
@@ -173,7 +179,7 @@ setInterval(() => {
 // WEBSOCKETS
 // ------------------------------------------------------------
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 1024 * 1024 });
 
 wss.on("connection", (ws) => {
     ws.isAlive = true;
@@ -236,7 +242,7 @@ function onHostHello(ws, msg) {
 
     if (!room) {
         const code = newCode();
-        room = { code, key: newId(), host: null, hostGoneAt: null, players: new Map() };
+        room = { code, key: newId(), host: null, hostGoneAt: null, players: new Map(), voiceOn: true };
         rooms.set(code, room);
     }
 
@@ -249,7 +255,7 @@ function onHostHello(ws, msg) {
     ws.role = "host";
     ws.room = room;
 
-    send(ws, { t: "room", code: room.code, key: room.key, players: playerList(room) });
+    send(ws, { t: "room", code: room.code, key: room.key, players: playerList(room), voiceOn: room.voiceOn });
 
     for (const p of room.players.values()) {
         send(p.ws, { t: "host_back" });
@@ -270,9 +276,18 @@ function onHostMessage(ws, msg) {
             for (const p of room.players.values()) send(p.ws, msg.msg);
             break;
         }
+        case "voice": {
+            room.voiceOn = !!msg.on;
+            if (!room.voiceOn) {
+                for (const p of room.players.values()) voiceLeave(room, p, "The host turned voice chat off.");
+            }
+            voiceRoom(room);
+            break;
+        }
         case "kick": {
             const p = room.players.get(msg.pid);
             if (p) {
+                voiceLeave(room, p);
                 send(p.ws, { t: "kicked" });
                 room.players.delete(msg.pid);
                 if (p.ws) {
@@ -319,7 +334,11 @@ function onJoin(ws, msg) {
         ws.room = room;
         ws.pid = p.pid;
 
+        // A fresh connection is not in the voice room yet (the page joins again)
+        voiceLeave(room, p);
+
         send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
+        voiceRoom(room, ws);
         send(room.host, { t: "player_rejoin", pid: p.pid, name: p.name });
         if (!room.host) send(ws, { t: "host_gone" });
         return;
@@ -352,6 +371,7 @@ function onJoin(ws, msg) {
     ws.pid = p.pid;
 
     send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
+    voiceRoom(room, ws);
     send(room.host, { t: "player_join", pid: p.pid, name: p.name });
     if (!room.host) send(ws, { t: "host_gone" });
 }
@@ -360,7 +380,114 @@ function onPlayerMessage(ws, msg) {
     const room = ws.room;
     if (!room || !room.players.has(ws.pid)) return;
 
+    if (msg.t.startsWith("voice_")) return onVoice(ws, room, room.players.get(ws.pid), msg);
+
     send(room.host, { t: "from", pid: ws.pid, msg });
+}
+
+
+// ------------------------------------------------------------
+// VOICE
+//
+// The voice room is the game room: only phones in the same 4-letter
+// room ever hear of each other. The sound goes straight from phone to
+// phone (WebRTC); this server only passes the introductions along.
+// The newcomer calls everyone already in the voice room.
+// p.vid = this phone's number for one stay in the voice room.
+//
+// Some phones (mobile data) can only connect through a relay (TURN).
+// Set these in the hosting environment when there is one:
+//   TURN_URLS   "turn:host:3478,turns:host:5349"
+//   TURN_USER + TURN_PASS   a fixed login, or
+//   TURN_SECRET             the relay's shared secret (12-hour logins)
+// ------------------------------------------------------------
+
+const VOICE_SIG_MAX = 20000;      // characters in one introduction
+const VOICE_RATE = 300;           // introductions a phone may send ...
+const VOICE_RATE_MS = 10000;      // ... in this time
+
+function iceServers(p) {
+    const list = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
+    const urls = (process.env.TURN_URLS || "").split(",").map(u => u.trim()).filter(Boolean);
+
+    if (urls.length) {
+        if (process.env.TURN_SECRET) {
+            const username = (Math.floor(Date.now() / 1000) + 12 * 3600) + ":" + p.vid;
+            const credential = crypto.createHmac("sha1", process.env.TURN_SECRET).update(username).digest("base64");
+            list.push({ urls, username, credential });
+        } else if (process.env.TURN_USER) {
+            list.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS || "" });
+        }
+    }
+
+    return list;
+}
+
+function voicePeers(room) {
+    return [...room.players.values()].filter(p => p.vid);
+}
+
+// Tell one phone, or all of them, whether voice is allowed and how many talk
+function voiceRoom(room, ws) {
+    const msg = { t: "voice_room", on: room.voiceOn, n: voicePeers(room).length };
+
+    if (ws) return send(ws, msg);
+    for (const p of room.players.values()) send(p.ws, msg);
+}
+
+function voiceLeave(room, p, text) {
+    if (!p.vid) return;
+
+    const vid = p.vid;
+    p.vid = null;
+
+    if (text) send(p.ws, { t: "voice_end", text });
+    for (const q of voicePeers(room)) send(q.ws, { t: "voice_out", vid });
+    voiceRoom(room);
+}
+
+function onVoice(ws, room, p, msg) {
+    if (p.ws !== ws) return;
+
+    // Flood guard
+    const now = Date.now();
+    if (!p.vRateAt || now - p.vRateAt > VOICE_RATE_MS) { p.vRateAt = now; p.vRate = 0; }
+    if ((msg.t === "voice_sig" || msg.t === "voice_join") && ++p.vRate > VOICE_RATE) return;
+
+    switch (msg.t) {
+        case "voice_join": {
+            if (!room.voiceOn) {
+                send(ws, { t: "voice_end", text: "The host turned voice chat off." });
+                return;
+            }
+
+            voiceLeave(room, p);
+
+            const others = voicePeers(room);
+            p.vid = newId();
+            p.vMuted = !!msg.muted;
+
+            send(ws, { t: "voice_peers", vid: p.vid, ice: iceServers(p), peers: others.map(q => ({ vid: q.vid, name: q.name, muted: q.vMuted })) });
+            for (const q of others) send(q.ws, { t: "voice_in", vid: p.vid, name: p.name, muted: p.vMuted });
+            voiceRoom(room);
+            break;
+        }
+        case "voice_leave":
+            voiceLeave(room, p);
+            break;
+        case "voice_mute":
+            if (!p.vid) return;
+            p.vMuted = !!msg.muted;
+            for (const q of voicePeers(room)) if (q !== p) send(q.ws, { t: "voice_mute", vid: p.vid, muted: p.vMuted });
+            break;
+        case "voice_sig": {
+            if (!p.vid || typeof msg.to !== "string") return;
+            const q = voicePeers(room).find(x => x.vid === msg.to);
+            if (!q || q === p || !msg.data || JSON.stringify(msg.data).length > VOICE_SIG_MAX) return;
+            send(q.ws, { t: "voice_sig", from: p.vid, data: msg.data });
+            break;
+        }
+    }
 }
 
 
@@ -383,6 +510,7 @@ function onClose(ws) {
         const p = room.players.get(ws.pid);
         if (p && p.ws === ws) {
             p.ws = null;
+            voiceLeave(room, p);
             send(room.host, { t: "player_left", pid: p.pid, name: p.name });
         }
     }
