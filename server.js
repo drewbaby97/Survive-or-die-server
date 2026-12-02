@@ -400,14 +400,62 @@ function onPlayerMessage(ws, msg) {
 //   TURN_URLS   "turn:host:3478,turns:host:5349"
 //   TURN_USER + TURN_PASS   a fixed login, or
 //   TURN_SECRET             the relay's shared secret (12-hour logins)
+// or Cloudflare's relay (free up to 1,000 GB a month):
+//   CF_TURN_KEY_ID + CF_TURN_TOKEN   the TURN key's id and API token
+//   (the server asks Cloudflare for 24-hour logins and shares them)
 // ------------------------------------------------------------
 
 const VOICE_SIG_MAX = 20000;      // characters in one introduction
 const VOICE_RATE = 300;           // introductions a phone may send ...
 const VOICE_RATE_MS = 10000;      // ... in this time
 
+// ---- Cloudflare relay logins (fetched once, renewed before they run out) ----
+const CF_TTL = 24 * 3600;
+let cfIce = null, cfAt = 0, cfBusy = null, cfFailAt = 0;
+
+function cfOn() { return !!(process.env.CF_TURN_KEY_ID && process.env.CF_TURN_TOKEN); }
+
+function cfFetch() {
+    if (cfBusy) return cfBusy;
+    const url = "https://rtc.live.cloudflare.com/v1/turn/keys/" + encodeURIComponent(process.env.CF_TURN_KEY_ID) + "/credentials/generate-ice-servers";
+    cfBusy = fetch(url, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + process.env.CF_TURN_TOKEN, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: CF_TTL }),
+        signal: AbortSignal.timeout(8000)
+    })
+        .then(r => { if (!r.ok) throw new Error("Cloudflare relay answered " + r.status); return r.json(); })
+        .then(j => {
+            let list = j.iceServers;
+            if (list && !Array.isArray(list)) list = [list];
+            list = (list || []).map(x => {
+                const urls = (Array.isArray(x.urls) ? x.urls : [x.urls]).filter(u => typeof u === "string" && !/:53(\?|$)/.test(u));
+                return x.username ? { urls, username: x.username, credential: x.credential } : { urls };
+            }).filter(x => x.urls.length && x.username);
+            if (!list.length) throw new Error("Cloudflare relay sent no logins");
+            cfIce = list; cfAt = Date.now();
+            console.log("Voice relay: Cloudflare logins ready (" + list[0].urls.length + " addresses)");
+            return list;
+        })
+        .catch(e => { cfFailAt = Date.now(); console.log("Voice relay: " + e.message); return null; })
+        .finally(() => { cfBusy = null; });
+    return cfBusy;
+}
+
+// The relay logins to hand out now (renews them 2 hours before they expire)
+function relayReady() {
+    if (!cfOn()) return Promise.resolve();
+    const fresh = cfIce && Date.now() - cfAt < (CF_TTL - 2 * 3600) * 1000;
+    if (fresh) return Promise.resolve();
+    if (Date.now() - cfFailAt < 30000 && !cfIce) return Promise.resolve();
+    return cfFetch();
+}
+
+function relayOn() { return !!(cfIce || (process.env.TURN_URLS && (process.env.TURN_SECRET || process.env.TURN_USER))); }
+
 function iceServers(p) {
     const list = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
+    if (cfIce) list.push(...cfIce);
     const urls = (process.env.TURN_URLS || "").split(",").map(u => u.trim()).filter(Boolean);
 
     if (urls.length) {
@@ -462,17 +510,23 @@ function onVoice(ws, room, p, msg) {
             }
 
             voiceLeave(room, p);
+            const ask = p.vAsk = (p.vAsk || 0) + 1;
 
-            const others = voicePeers(room);
-            p.vid = newId();
-            p.vMuted = !!msg.muted;
+            // Get relay logins first (instant once fetched), then let the phone in
+            relayReady().then(() => {
+                if (p.vAsk !== ask || p.ws !== ws || p.vid || !room.voiceOn) return;
+                const others = voicePeers(room);
+                p.vid = newId();
+                p.vMuted = !!msg.muted;
 
-            send(ws, { t: "voice_peers", vid: p.vid, ice: iceServers(p), peers: others.map(q => ({ vid: q.vid, name: q.name, muted: q.vMuted })) });
-            for (const q of others) send(q.ws, { t: "voice_in", vid: p.vid, name: p.name, muted: p.vMuted });
-            voiceRoom(room);
+                send(ws, { t: "voice_peers", vid: p.vid, ice: iceServers(p), relay: relayOn(), peers: others.map(q => ({ vid: q.vid, name: q.name, muted: q.vMuted })) });
+                for (const q of others) send(q.ws, { t: "voice_in", vid: p.vid, name: p.name, muted: p.vMuted });
+                voiceRoom(room);
+            });
             break;
         }
         case "voice_leave":
+            p.vAsk = (p.vAsk || 0) + 1;
             voiceLeave(room, p);
             break;
         case "voice_mute":
@@ -516,6 +570,9 @@ function onClose(ws) {
     }
 }
 
+
+if (cfOn()) cfFetch();
+else console.log("Voice relay: none set (some phones on mobile data will not connect)");
 
 server.listen(PORT, () => {
     console.log("Survive or Die relay listening on port " + PORT);

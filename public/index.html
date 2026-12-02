@@ -637,7 +637,7 @@
     var allowed = false, inRoom = false, count = 0;
     var active = false;          // the player wants to be in voice
     var joining = false;
-    var stream = null, myVid = "", ice = [];
+    var stream = null, myVid = "", ice = [], relay = false;
     var peers = {};              // vid -> { name, muted, pc, out, el, an, vol, off, talk, state, cand, tries }
     var micMuted = false;
     var prefs = {};              // name -> { vol, off }: kept when someone reconnects
@@ -674,7 +674,7 @@
           applyMic();
           send({ t: "voice_join", muted: micMuted });
           keepAwake();
-          if (!loop) loop = setInterval(levels, 120);
+          if (!loop) loop = setInterval(function () { levels(); watchLinks(); }, 120);
           draw();
         })
         .catch(function (e) {
@@ -711,7 +711,7 @@
     // ---------- one other phone ----------
     function addPeer(vid, name, muted, out) {
       closePeer(vid);
-      var p = { vid: vid, name: String(name || "Player"), muted: !!muted, out: out, vol: (prefs[name] || {}).vol != null ? prefs[name].vol : 1, off: !!(prefs[name] || {}).off, talk: false, state: "connecting", cand: [], tries: 0 };
+      var p = { vid: vid, name: String(name || "Player"), muted: !!muted, out: out, vol: (prefs[name] || {}).vol != null ? prefs[name].vol : 1, off: !!(prefs[name] || {}).off, talk: false, state: "connecting", cand: [], tries: 0, since: Date.now() };
       peers[vid] = p;
       var pc = p.pc = new RTCPeerConnection({ iceServers: ice });
       stream.getAudioTracks().forEach(function (t) { pc.addTrack(t, stream); });
@@ -734,11 +734,8 @@
         if (peers[vid] !== p) return;
         var c = pc.connectionState;
         if (c === "connected") { p.state = "on"; p.tries = 0; }
-        else if (c === "failed") {
-          p.state = "failed";
-          if (p.out && p.tries < 2) { p.tries++; p.state = "connecting"; offer(p, true); }
-        }
-        else if (c === "disconnected") p.state = "connecting";
+        else if (c === "failed") retry(p);
+        else if (c === "disconnected") { p.state = "connecting"; p.since = Date.now(); }
         draw();
       };
       if (out) offer(p, false);
@@ -747,6 +744,22 @@
     }
 
     function sig(vid, data) { send({ t: "voice_sig", to: vid, data: data }); }
+
+    // Try the link again (3 times). Only the caller starts a call, so the other side asks it to.
+    function retry(p) {
+      if (p.tries >= 3) { p.state = "failed"; draw(); return; }
+      p.tries++; p.state = "connecting"; p.since = Date.now();
+      if (p.out) offer(p, true); else sig(p.vid, { r: 1 });
+      draw();
+    }
+
+    // A link still "connecting" after 15 seconds is tried again
+    function watchLinks() {
+      Object.keys(peers).forEach(function (k) {
+        var p = peers[k];
+        if (p.state === "connecting" && Date.now() - p.since > 15000) retry(p);
+      });
+    }
 
     function offer(p, restart) {
       p.pc.createOffer({ iceRestart: !!restart })
@@ -770,6 +783,8 @@
               .then(function () { sig(p.vid, { d: { type: p.pc.localDescription.type, sdp: p.pc.localDescription.sdp } }); });
           })
           .catch(function () { p.state = "failed"; draw(); });
+      } else if (data.r) {
+        if (p.out && p.tries < 3) { p.tries++; p.state = "connecting"; p.since = Date.now(); offer(p, true); draw(); }
       } else if (data.c) {
         if (p.pc.remoteDescription) p.pc.addIceCandidate(data.c).catch(function () {});
         else if (p.cand.length < 80) p.cand.push(data.c);
@@ -783,7 +798,7 @@
       switch (m.t) {
         case "voice_peers":
           closeAll();
-          myVid = m.vid; ice = m.ice || [];
+          myVid = m.vid; ice = m.ice || []; relay = !!m.relay;
           (m.peers || []).forEach(function (p) { addPeer(p.vid, p.name, p.muted, true); });
           break;
         case "voice_in":  addPeer(m.vid, m.name, m.muted, false); sfx("ui_button"); break;
@@ -891,7 +906,7 @@
       box.appendChild(row("me", me.name + " (you)", micMuted ? "muted" : (hold ? "hold to talk" : "mic open"), null));
       Object.keys(peers).forEach(function (k) {
         var p = peers[k];
-        box.appendChild(row(k, p.name, p.state === "failed" ? "could not connect - this network needs a relay" : (p.state === "connecting" ? "connecting…" : (p.muted ? "muted themselves" : "connected")), p));
+        box.appendChild(row(k, p.name, p.state === "failed" ? (relay ? "could not connect - tap LEAVE then JOIN VOICE to try again" : "could not connect - this network needs a relay") : (p.state === "connecting" ? "connecting…" : (p.muted ? "muted themselves" : "connected")), p));
       });
       if (!Object.keys(peers).length) box.appendChild(el("p", "vmsg", "Nobody else is in voice yet."));
       marks();
