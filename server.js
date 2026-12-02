@@ -413,18 +413,25 @@ const VOICE_RATE_MS = 10000;      // ... in this time
 const CF_TTL = 24 * 3600;
 let cfIce = null, cfAt = 0, cfBusy = null, cfFailAt = 0;
 
-function cfOn() { return !!(process.env.CF_TURN_KEY_ID && process.env.CF_TURN_TOKEN); }
+// Render values pasted with spaces, quotes or a "Bearer " in front still work
+function cfVal(name) { return String(process.env[name] || "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim(); }
+function cfOn() { return !!(cfVal("CF_TURN_KEY_ID") && cfVal("CF_TURN_TOKEN")); }
 
 function cfFetch() {
     if (cfBusy) return cfBusy;
-    const url = "https://rtc.live.cloudflare.com/v1/turn/keys/" + encodeURIComponent(process.env.CF_TURN_KEY_ID) + "/credentials/generate-ice-servers";
+    const url = "https://rtc.live.cloudflare.com/v1/turn/keys/" + encodeURIComponent(cfVal("CF_TURN_KEY_ID")) + "/credentials/generate-ice-servers";
     cfBusy = fetch(url, {
         method: "POST",
-        headers: { "Authorization": "Bearer " + process.env.CF_TURN_TOKEN, "Content-Type": "application/json" },
+        headers: { "Authorization": "Bearer " + cfVal("CF_TURN_TOKEN"), "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: CF_TTL }),
         signal: AbortSignal.timeout(8000)
     })
-        .then(r => { if (!r.ok) throw new Error("Cloudflare relay answered " + r.status); return r.json(); })
+        .then(r => {
+            if (r.status === 404) throw new Error("Cloudflare relay answered 404: no TURN key with that CF_TURN_KEY_ID (" + cfVal("CF_TURN_KEY_ID").length + " characters; a TURN key ID is usually 32). Use the TURN key's ID, not the account ID or an API token ID");
+            if (r.status === 401 || r.status === 403) throw new Error("Cloudflare relay answered " + r.status + ": CF_TURN_TOKEN is not this TURN key's secret");
+            if (!r.ok) throw new Error("Cloudflare relay answered " + r.status);
+            return r.json();
+        })
         .then(j => {
             let list = j.iceServers;
             if (list && !Array.isArray(list)) list = [list];
