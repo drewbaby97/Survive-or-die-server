@@ -13,3 +13,14 @@ A small Node.js server for online games. The GameMaker game is the host. Players
 3. After it deploys, open `https://<your-service>.onrender.com/health`. It should say `ok`.
 
 Players join at `https://<your-service>.onrender.com`.
+
+## Voice chat relay (needed for phones on mobile data)
+
+Voice goes phone to phone. Some networks (most mobile data) block that, so those phones need a relay.
+Free option: Cloudflare Realtime TURN (first 1,000 GB a month free).
+
+1. In the Cloudflare dashboard: Realtime > TURN Server > Create. Copy the **Turn Token ID** and the **API Token**.
+2. In Render: the service > Environment > add `CF_TURN_KEY_ID` (the token ID) and `CF_TURN_TOKEN` (the API token). Save; Render restarts.
+3. The log shows `Voice relay: Cloudflare logins ready` when it works.
+
+Any other TURN relay works with `TURN_URLS` plus `TURN_USER` / `TURN_PASS` (or `TURN_SECRET`).
