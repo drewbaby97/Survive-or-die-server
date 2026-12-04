@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Survive or Die - Stream to phones</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0908; --panel: #1c1613; --line: rgba(255, 235, 210, 0.12);
+    --text: #f3ece0; --muted: #a99d8a; --blood: #d8322a; --amber: #f2b230; --ok: #4fc068;
+    --head: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, system-ui, "Segoe UI", sans-serif; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 28px 22px 60px; }
+  .logo { font-family: var(--head); font-size: 30px; letter-spacing: 0.06em; }
+  .logo span { color: var(--blood); }
+  h1 { font-family: var(--head); font-weight: 400; font-size: 46px; line-height: 1; margin: 18px 0 6px; letter-spacing: 0.02em; }
+  .muted { color: var(--muted); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 18px 0; }
+  ol { margin: 8px 0 0; padding-left: 22px; }
+  ol li { margin: 6px 0; }
+  b.k { color: var(--amber); font-weight: 600; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  button, select {
+    font: inherit; font-weight: 800; letter-spacing: 0.03em; border-radius: 12px; border: 1px solid var(--line);
+    background: #2a211c; color: var(--text); padding: 13px 20px; cursor: pointer;
+  }
+  button.go { background: var(--blood); border-color: var(--blood); color: #fff; font-family: var(--head); font-weight: 400; font-size: 26px; letter-spacing: 0.1em; padding: 10px 28px; }
+  button.stop { background: #6e1410; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  select { padding: 11px 14px; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--blood); box-shadow: 0 0 12px var(--blood); animation: blink 1.4s infinite; }
+  @keyframes blink { 50% { opacity: 0.4; } }
+  video { width: 100%; max-height: 300px; background: #000; border-radius: 10px; margin-top: 12px; }
+  .warn { color: var(--amber); }
+  .bad { color: #ff8a80; }
+  .viewers { margin-top: 10px; }
+  .viewer { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+  .viewer .st { color: var(--muted); }
+  .viewer .st.ok { color: var(--ok); }
+  .viewer .st.bad { color: #ff8a80; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">SURVIVE <span>OR</span> DIE</div>
+  <h1>Stream to phones</h1>
+  <div class="muted" id="room">Shows this computer's screen live on every phone in the game.</div>
+
+  <div class="card" id="nokey">
+    <b class="bad">Open this page from the game.</b>
+    <div class="muted">In the game, while hosting online: press ESC, open SOUND, then click STREAM TO PHONES. The game opens this page with your room's secret key.</div>
+  </div>
+
+  <div class="card hidden" id="nosupport">
+    <b class="bad">This browser can't share the screen.</b>
+    <div class="muted">Open this page in Google Chrome or Microsoft Edge on the computer running the game.</div>
+  </div>
+
+  <div class="card hidden" id="setup">
+    <b>How to share</b>
+    <ol>
+      <li>Click <b class="k">START SHARING</b>.</li>
+      <li>For the game's sound too: pick <b class="k">Entire screen</b> and switch on <b class="k">Also share system audio</b>. (Picking only the game window works too, but without sound.)</li>
+      <li>Go back to the game. Keep this tab open: closing it stops the stream.</li>
+    </ol>
+    <div class="row" style="margin-top:16px">
+      <button class="go" id="start" type="button">START SHARING</button>
+      <label class="muted">Quality
+        <select id="quality">
+          <option value="low">Low (slow internet)</option>
+          <option value="normal" selected>Normal (720p)</option>
+          <option value="high">High (1080p)</option>
+        </select>
+      </label>
+      <button id="test" type="button">SEND A TEST PICTURE</button>
+    </div>
+    <div class="muted" style="margin-top:10px;font-size:13px">Each phone gets its own copy from this computer, so more phones use more upload. If phones stutter, pick Low.</div>
+  </div>
+
+  <div class="card hidden" id="live">
+    <div class="row" style="justify-content:space-between">
+      <div class="status"><span class="dot" id="dot"></span><span id="state">Starting…</span></div>
+      <button class="stop" id="stop" type="button">STOP SHARING</button>
+    </div>
+    <div id="audio" class="muted" style="margin-top:6px"></div>
+    <video id="preview" muted playsinline autoplay></video>
+    <div class="viewers" id="viewers"></div>
+  </div>
+
+  <div class="card hidden bad" id="err"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  // code + key come after the # so they never reach any server log
+  var hp = new URLSearchParams(location.hash.slice(1));
+  var CODE = (hp.get("code") || "").toUpperCase(), KEY = hp.get("key") || "";
+
+  var QUALITY = {
+    low:    { h: 480,  bps: 700000,  fps: 20 },
+    normal: { h: 720,  bps: 1500000, fps: 30 },
+    high:   { h: 1080, bps: 3000000, fps: 30 }
+  };
+
+  var media = null, ws = null, ice = null, viewers = {}, sharing = false, retry = 0, testTimer = null;
+
+  if (!CODE || !KEY) { $("nokey").classList.remove("hidden"); return; }
+  $("nokey").classList.add("hidden");
+  $("room").textContent = "Room " + CODE + ". Shows this computer's screen live on every phone in the game.";
+  var canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.RTCPeerConnection);
+  if (!canShare) $("nosupport").classList.remove("hidden");
+  $("setup").classList.remove("hidden");
+  $("start").disabled = !canShare;
+
+  function err(text) { $("err").textContent = text || ""; $("err").classList.toggle("hidden", !text); }
+
+  // ---------- capture ----------
+  $("start").onclick = function () {
+    err("");
+    navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: "include", selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false
+    }).then(begin).catch(function (e) {
+      if (e && e.name === "NotAllowedError") err("Sharing was cancelled. Click START SHARING to try again.");
+      else err("Could not share the screen: " + (e && e.message ? e.message : e));
+    });
+  };
+
+  // A moving test picture with a tone: checks the phones without the game
+  $("test").onclick = function () {
+    err("");
+    var c = document.createElement("canvas"); c.width = 1280; c.height = 720;
+    var g = c.getContext("2d"), t0 = Date.now();
+    testTimer = setInterval(function () {
+      var t = (Date.now() - t0) / 1000;
+      g.fillStyle = "#0b0908"; g.fillRect(0, 0, 1280, 720);
+      g.fillStyle = "#d8322a"; g.beginPath(); g.arc(640 + Math.cos(t) * 400, 360 + Math.sin(t * 1.3) * 200, 70, 0, 7); g.fill();
+      g.fillStyle = "#f3ece0"; g.font = "bold 72px sans-serif"; g.textAlign = "center";
+      g.fillText("SURVIVE OR DIE - TEST PICTURE", 640, 120);
+      g.font = "bold 120px sans-serif"; g.fillText(new Date().toLocaleTimeString(), 640, 640);
+    }, 1000 / 30);
+    var st = c.captureStream(30);
+    try {
+      var ac = new (window.AudioContext || window.webkitAudioContext)();
+      var o = ac.createOscillator(), gn = ac.createGain(), d = ac.createMediaStreamDestination();
+      o.frequency.value = 330; gn.gain.value = 0.05; o.connect(gn); gn.connect(d); o.start();
+      d.stream.getAudioTracks().forEach(function (tr) { st.addTrack(tr); });
+    } catch (e) {}
+    begin(st);
+  };
+
+  function begin(st) {
+    media = st;
+    sharing = true;
+    var v = media.getVideoTracks()[0];
+    if (v) { try { v.contentHint = "detail"; } catch (e) {} v.onended = function () { stop("You stopped sharing."); }; }
+    var hasAudio = media.getAudioTracks().length > 0;
+    $("audio").innerHTML = hasAudio ? "Sound: <b style='color:var(--ok)'>on</b> (the game's sound goes to the phones)."
+      : "Sound: <b class='warn'>off</b>. For sound, stop and share <b>Entire screen</b> with <b>Also share system audio</b> on.";
+    $("preview").srcObject = media;
+    $("setup").classList.add("hidden");
+    $("live").classList.remove("hidden");
+    connect();
+    draw();
+  }
+
+  function stop(why) {
+    sharing = false;
+    clearInterval(testTimer); testTimer = null;
+    Object.keys(viewers).forEach(closeViewer);
+    if (media) media.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
+    media = null;
+    if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; }
+    $("preview").srcObject = null;
+    $("live").classList.add("hidden");
+    $("setup").classList.remove("hidden");
+    if (why) err(why);
+  }
+  $("stop").onclick = function () { stop(""); };
+
+  // ---------- connection to the relay ----------
+  function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/");
+    ice = null;
+    $("state").textContent = "Connecting…";
+    ws.onopen = function () { retry = 0; send({ t: "stream_hello", code: CODE, key: KEY }); };
+    ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } handle(m); };
+    ws.onclose = function () {
+      Object.keys(viewers).forEach(closeViewer);
+      draw();
+      if (!sharing) return;
+      $("state").textContent = "Lost the connection. Trying again…";
+      retry = Math.min(retry + 1, 6);
+      setTimeout(function () { if (sharing) connect(); }, 800 * retry);
+    };
+  }
+  setInterval(function () { send({ t: "ping" }); }, 20000);
+
+  function handle(m) {
+    switch (m.t) {
+      case "stream_ok": ice = m.ice || []; draw(); break;
+      case "stream_viewer": addViewer(m.sid, m.name); break;
+      case "stream_bye": closeViewer(m.sid); break;
+      case "stream_sig": onSig(m.from, m.data); break;
+      case "error": stop(m.text); break;
+    }
+  }
+
+  // ---------- one link per phone ----------
+  function addViewer(sid, name) {
+    if (!media) return;
+    closeViewer(sid);
+    var pc = new RTCPeerConnection({ iceServers: ice || [] });
+    var vw = viewers[sid] = { sid: sid, name: name, pc: pc, state: "connecting" };
+    media.getTracks().forEach(function (t) { pc.addTrack(t, media); });
+    pc.onicecandidate = function (ev) { if (ev.candidate) send({ t: "stream_sig", to: sid, data: { c: ev.candidate.toJSON() } }); };
+    pc.onconnectionstatechange = function () {
+      var s = pc.connectionState;
+      vw.state = s === "connected" ? "watching" : s === "failed" ? "failed" : s === "disconnected" ? "reconnecting" : "connecting";
+      if (s === "connected") limits(vw);
+      if (s === "failed" && pc.restartIce) offer(vw, true);
+      draw();
+    };
+    offer(vw, false);
+    draw();
+  }
+
+  function offer(vw, restart) {
+    vw.pc.createOffer(restart ? { iceRestart: true } : undefined)
+      .then(function (d) { return vw.pc.setLocalDescription(d); })
+      .then(function () { send({ t: "stream_sig", to: vw.sid, data: { d: { type: vw.pc.localDescription.type, sdp: vw.pc.localDescription.sdp } } }); })
+      .catch(function () { vw.state = "failed"; draw(); });
+  }
+
+  function onSig(sid, data) {
+    var vw = viewers[sid];
+    if (!vw || !data) return;
+    if (data.d && data.d.type === "answer") vw.pc.setRemoteDescription(data.d).then(function () { limits(vw); }).catch(function () {});
+    if (data.c) vw.pc.addIceCandidate(data.c).catch(function () {});
+  }
+
+  function closeViewer(sid) {
+    var vw = viewers[sid];
+    if (!vw) return;
+    try { vw.pc.close(); } catch (e) {}
+    delete viewers[sid];
+    draw();
+  }
+
+  // Bitrate, frame rate and size for one phone's copy
+  function limits(vw) {
+    var q = QUALITY[$("quality").value] || QUALITY.normal;
+    var v = media && media.getVideoTracks()[0];
+    var h = v && v.getSettings ? (v.getSettings().height || q.h) : q.h;
+    vw.pc.getSenders().forEach(function (s) {
+      if (!s.track || s.track.kind !== "video") return;
+      var p = s.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = q.bps;
+      p.encodings[0].maxFramerate = q.fps;
+      p.encodings[0].scaleResolutionDownBy = Math.max(1, h / q.h);
+      p.degradationPreference = "maintain-resolution";
+      s.setParameters(p).catch(function () {});
+    });
+  }
+  $("quality").onchange = function () { Object.keys(viewers).forEach(function (k) { limits(viewers[k]); }); };
+
+  function draw() {
+    if (!sharing) return;
+    var on = ws && ws.readyState === 1 && ice !== null;
+    var list = Object.keys(viewers).map(function (k) { return viewers[k]; });
+    var watching = list.filter(function (v) { return v.state === "watching"; }).length;
+    $("dot").classList.toggle("live", !!on);
+    if (on) $("state").textContent = "LIVE - " + watching + " phone" + (watching === 1 ? "" : "s") + " watching";
+    var box = $("viewers");
+    box.innerHTML = list.length ? "" : "<div class='muted'>No phones yet. Phones that joined the game (and have the TV button on) appear here.</div>";
+    list.forEach(function (v) {
+      var r = document.createElement("div"); r.className = "viewer";
+      var n = document.createElement("span"); n.textContent = v.name;
+      var s = document.createElement("span"); s.className = "st" + (v.state === "watching" ? " ok" : v.state === "failed" ? " bad" : "");
+      s.textContent = v.state === "failed" ? "can't connect (network)" : v.state;
+      r.appendChild(n); r.appendChild(s); box.appendChild(r);
+    });
+  }
+
+  window.addEventListener("beforeunload", function (e) { if (sharing) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+</body>
+</html>
