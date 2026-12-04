@@ -35,7 +35,19 @@
 //   {t:"voice_room", on, n}               is voice allowed, how many are in it
 //   {t:"voice_peers", vid, ice, peers} {t:"voice_in", vid, name, muted} {t:"voice_out", vid}
 //   {t:"voice_sig", from, data} {t:"voice_mute", vid, muted} {t:"voice_end", text}
+//   {t:"stream_state", live}              is the host streaming its screen (see STREAM)
+//   {t:"stream_start", sid, ice, relay} {t:"stream_sig", data} {t:"stream_stop"}
 //   plus whatever the host sends (e.g. {t:"screen", ...})
+//
+// PHONE -> SERVER (stream)
+//   {t:"stream_want", on}                 this phone wants the host's screen or not
+//   {t:"stream_sig", data}                to the streaming page
+//
+// STREAMING PAGE (/stream, on the host PC) -> SERVER
+//   {t:"stream_hello", code, key}         -> {t:"stream_ok", code, ice, relay}
+//   {t:"stream_sig", to, data}            to one phone
+// SERVER -> STREAMING PAGE
+//   {t:"stream_viewer", sid, name} {t:"stream_sig", from, data} {t:"stream_bye", sid} {t:"error", text}
 // ============================================================
 
 const http = require("http");
@@ -58,6 +70,7 @@ const MAX_NAME = 16;
 // ------------------------------------------------------------
 
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, "public", "index.html"));
+const STREAM_HTML = fs.readFileSync(path.join(__dirname, "public", "stream.html"));
 
 // Files for the phone page, loaded once at start. Only these names are
 // ever served: scene pictures public/bg/<key>.jpg and sounds
@@ -97,6 +110,15 @@ const server = http.createServer((req, res) => {
             "Cache-Control": "no-cache"
         });
         res.end(INDEX_HTML);
+        return;
+    }
+
+    if (url === "/stream" || url === "/stream.html") {
+        res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-cache"
+        });
+        res.end(STREAM_HTML);
         return;
     }
 
@@ -169,6 +191,7 @@ setInterval(() => {
                 send(p.ws, { t: "error", text: "This game has ended." });
                 if (p.ws) p.ws.close();
             }
+            streamClose(room, "This game has ended.");
             rooms.delete(code);
         }
     }
@@ -205,10 +228,12 @@ wss.on("connection", (ws) => {
 
         if (ws.role === "host") return onHostMessage(ws, msg);
         if (ws.role === "player") return onPlayerMessage(ws, msg);
+        if (ws.role === "streamer") return onStreamerMessage(ws, msg);
 
         // First message decides the role
         if (msg.t === "host_create" || msg.t === "host_resume") return onHostHello(ws, msg);
         if (msg.t === "join") return onJoin(ws, msg);
+        if (msg.t === "stream_hello") return onStreamerHello(ws, msg);
     });
 
     ws.on("close", () => onClose(ws));
@@ -288,6 +313,7 @@ function onHostMessage(ws, msg) {
             const p = room.players.get(msg.pid);
             if (p) {
                 voiceLeave(room, p);
+                streamStop(room, p);
                 send(p.ws, { t: "kicked" });
                 room.players.delete(msg.pid);
                 if (p.ws) {
@@ -302,6 +328,7 @@ function onHostMessage(ws, msg) {
                 send(p.ws, { t: "error", text: "The host closed the game." });
                 if (p.ws) p.ws.close();
             }
+            streamClose(room, "The host closed the game.");
             rooms.delete(room.code);
             ws.room = null;
             break;
@@ -336,9 +363,11 @@ function onJoin(ws, msg) {
 
         // A fresh connection is not in the voice room yet (the page joins again)
         voiceLeave(room, p);
+        streamStop(room, p);
 
         send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
         voiceRoom(room, ws);
+        streamState(room, ws);
         send(room.host, { t: "player_rejoin", pid: p.pid, name: p.name });
         if (!room.host) send(ws, { t: "host_gone" });
         return;
@@ -372,6 +401,7 @@ function onJoin(ws, msg) {
 
     send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
     voiceRoom(room, ws);
+    streamState(room, ws);
     send(room.host, { t: "player_join", pid: p.pid, name: p.name });
     if (!room.host) send(ws, { t: "host_gone" });
 }
@@ -381,6 +411,7 @@ function onPlayerMessage(ws, msg) {
     if (!room || !room.players.has(ws.pid)) return;
 
     if (msg.t.startsWith("voice_")) return onVoice(ws, room, room.players.get(ws.pid), msg);
+    if (msg.t.startsWith("stream_")) return onPhoneStream(ws, room, room.players.get(ws.pid), msg);
 
     send(room.host, { t: "from", pid: ws.pid, msg });
 }
@@ -460,7 +491,7 @@ function relayReady() {
 
 function relayOn() { return !!(cfIce || (process.env.TURN_URLS && (process.env.TURN_SECRET || process.env.TURN_USER))); }
 
-function iceServers(p) {
+function iceServers(p) {   // p: anything with a .vid (used in the relay login name)
     const list = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
     if (cfIce) list.push(...cfIce);
     const urls = (process.env.TURN_URLS || "").split(",").map(u => u.trim()).filter(Boolean);
@@ -553,6 +584,135 @@ function onVoice(ws, room, p, msg) {
 
 
 // ------------------------------------------------------------
+// STREAM
+//
+// The host shows its screen live on the phones. The host PC opens
+// /stream#code=ABCD&key=... in Chrome or Edge (the game's ESC > Sound
+// page opens it with the room's secret key) and shares the game.
+// The video goes straight from that page to each phone (WebRTC, one
+// copy per phone, through the TURN relay when a phone needs one);
+// this server only introduces them, like voice chat.
+// room.streamer = the streaming page's connection
+// p.sWant = this phone wants the video, p.sid = its current link
+// ------------------------------------------------------------
+
+const STREAM_SIG_MAX = 20000;     // characters in one introduction
+const STREAM_RATE = 300;          // introductions a phone may send ...
+const STREAM_RATE_MS = 10000;     // ... in this time
+
+// Tell one phone, or all of them, whether the host is streaming
+function streamState(room, ws) {
+    const msg = { t: "stream_state", live: !!room.streamer };
+
+    if (ws) return send(ws, msg);
+    for (const p of room.players.values()) send(p.ws, msg);
+}
+
+// Link one phone to the streaming page (the page makes the offer)
+function streamStart(room, p) {
+    if (!room.streamer || !p.sWant || p.sid || !p.ws) return;
+
+    const sid = p.sid = newId();
+
+    relayReady().then(() => {
+        if (p.sid !== sid || !room.streamer) return;
+        send(p.ws, { t: "stream_start", sid, ice: iceServers({ vid: sid }), relay: relayOn() });
+        send(room.streamer, { t: "stream_viewer", sid, name: p.name });
+    });
+}
+
+function streamStop(room, p, tellPhone) {
+    if (!p.sid) return;
+
+    const sid = p.sid;
+    p.sid = null;
+
+    send(room.streamer, { t: "stream_bye", sid });
+    if (tellPhone) send(p.ws, { t: "stream_stop" });
+}
+
+// The streaming page is gone: every phone stops
+function streamEnded(room) {
+    room.streamer = null;
+    for (const p of room.players.values()) {
+        if (p.sid) { p.sid = null; send(p.ws, { t: "stream_stop" }); }
+    }
+    streamState(room);
+}
+
+function streamClose(room, text) {
+    const s = room.streamer;
+    if (!s) return;
+    send(s, { t: "error", text });
+    s.room = null;
+    try { s.close(); } catch (e) {}
+    room.streamer = null;
+}
+
+function onStreamerHello(ws, msg) {
+    const room = rooms.get(String(msg.code || "").toUpperCase().trim());
+
+    if (!room || !msg.key || room.key !== msg.key) {
+        send(ws, { t: "error", text: "This game room is not open any more. Open the stream again from the game (ESC > SOUND > STREAM TO PHONES)." });
+        return;
+    }
+
+    // One streaming page per room: a newer one takes over
+    if (room.streamer && room.streamer !== ws) {
+        streamClose(room, "Streaming moved to another window.");
+        streamEnded(room);
+    }
+
+    ws.role = "streamer";
+    ws.room = room;
+    room.streamer = ws;
+
+    relayReady().then(() => {
+        if (room.streamer !== ws) return;
+        send(ws, { t: "stream_ok", code: room.code, ice: iceServers({ vid: "streamer" }), relay: relayOn() });
+        streamState(room);
+        for (const p of room.players.values()) streamStart(room, p);
+    });
+}
+
+function onStreamerMessage(ws, msg) {
+    const room = ws.room;
+    if (!room || room.streamer !== ws) return;
+
+    if (msg.t === "stream_sig" && typeof msg.to === "string" && msg.data && JSON.stringify(msg.data).length <= STREAM_SIG_MAX) {
+        for (const p of room.players.values()) {
+            if (p.sid === msg.to) { send(p.ws, { t: "stream_sig", data: msg.data }); break; }
+        }
+    }
+}
+
+function onPhoneStream(ws, room, p, msg) {
+    if (p.ws !== ws) return;
+
+    // Flood guard
+    const now = Date.now();
+    if (!p.sRateAt || now - p.sRateAt > STREAM_RATE_MS) { p.sRateAt = now; p.sRate = 0; }
+    if (++p.sRate > STREAM_RATE) return;
+
+    switch (msg.t) {
+        case "stream_want":
+            p.sWant = !!msg.on;
+            if (p.sWant) {
+                if (msg.again) streamStop(room, p);   // the phone's link failed: a fresh one
+                streamStart(room, p);
+            } else {
+                streamStop(room, p);
+            }
+            break;
+        case "stream_sig":
+            if (!p.sid || !room.streamer || !msg.data || JSON.stringify(msg.data).length > STREAM_SIG_MAX) return;
+            send(room.streamer, { t: "stream_sig", from: p.sid, data: msg.data });
+            break;
+    }
+}
+
+
+// ------------------------------------------------------------
 // DISCONNECTS
 // ------------------------------------------------------------
 
@@ -567,11 +727,17 @@ function onClose(ws) {
         return;
     }
 
+    if (ws.role === "streamer") {
+        if (room.streamer === ws) streamEnded(room);
+        return;
+    }
+
     if (ws.role === "player") {
         const p = room.players.get(ws.pid);
         if (p && p.ws === ws) {
             p.ws = null;
             voiceLeave(room, p);
+            streamStop(room, p);
             send(room.host, { t: "player_left", pid: p.pid, name: p.name });
         }
     }

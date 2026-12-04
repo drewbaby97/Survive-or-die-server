@@ -24,3 +24,20 @@ Free option: Cloudflare Realtime TURN (first 1,000 GB a month free).
 3. The log shows `Voice relay: Cloudflare logins ready` when it works.
 
 Any other TURN relay works with `TURN_URLS` plus `TURN_USER` / `TURN_PASS` (or `TURN_SECRET`).
+
+## Show the host's screen on the phones (live stream)
+
+The host's screen can play live at the top of every phone's game page.
+
+1. Host an online game. In the game press **ESC > SOUND > STREAM TO PHONES**. Chrome or Edge opens this server's
+   `/stream` page with the room's code and secret key (they are after the `#`, so they never reach the server log).
+2. Click **START SHARING**. For the game's sound too, pick **Entire screen** and switch on **Also share system
+   audio** (Windows only sends sound for the entire screen; Firefox and Safari send no sound).
+3. Go back to the game and keep that tab open. **SEND A TEST PICTURE** checks the phones without the game.
+
+On the phones the video is on by default; the TV button in the header hides it. It starts muted (**TAP FOR SOUND**),
+shrinks to a strip on the player's turn and fills the screen when the phone is turned sideways.
+
+The video goes straight from the host PC to each phone (WebRTC, one copy per phone, so more phones use more
+upload; pick **Low** quality if phones stutter). Phones that can't connect directly use the same relay as voice
+chat (`CF_TURN_KEY_ID` / `CF_TURN_TOKEN` above), so set that up for players on mobile data.

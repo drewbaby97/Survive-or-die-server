@@ -75,14 +75,14 @@
     position: sticky; top: 0; z-index: 10;
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   }
-  .logo { font-family: var(--head); font-size: 24px; letter-spacing: 0.06em; line-height: 1; }
+  .logo { font-family: var(--head); font-size: 24px; letter-spacing: 0.06em; line-height: 1; white-space: nowrap; flex: none; }
   .logo span { color: var(--blood); }
   .who {
     display: flex; align-items: center; gap: 7px;
     font-size: 13px; color: var(--muted); max-width: 55%;
     background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
     padding: 5px 10px; border-radius: 99px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blood); box-shadow: 0 0 8px var(--blood); }
   .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
@@ -318,6 +318,40 @@
   .vset { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .mate.talk { border-color: var(--ok); box-shadow: 0 0 12px rgba(79, 192, 104, 0.45); }
 
+  /* ---------- the host's screen, live (TV) ---------- */
+  .mute.tv.live { color: #fff; background: var(--blood); border-color: var(--blood); }
+  #tvbox {
+    position: relative; margin: 0 0 14px; border-radius: 12px; overflow: hidden;
+    background: #000; border: 1px solid var(--line); aspect-ratio: 16 / 9;
+    max-height: 42vh; transition: max-height 0.3s ease;
+  }
+  #tvbox video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  /* Your turn: a small strip so the buttons stay close */
+  #tvbox.small { max-height: 17vh; margin-left: auto; margin-right: auto; }
+  #tvmsg {
+    position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
+    color: var(--muted); font-size: 13px; background: rgba(0, 0, 0, 0.6);
+  }
+  #tvsnd {
+    position: absolute; right: 8px; bottom: 8px; z-index: 2;
+    background: rgba(0, 0, 0, 0.72); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 99px; padding: 7px 12px; font-size: 12px; font-weight: 800; letter-spacing: 0.04em;
+  }
+  #tvsnd.on { padding: 7px 9px; }
+  #tvturn { display: none; }
+  /* Phone turned sideways: the host's screen fills it */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #tvbox.play {
+      position: fixed; inset: 0; z-index: 40; margin: 0; border: 0; border-radius: 0;
+      max-height: none; aspect-ratio: auto;
+    }
+    #tvbox.play.small #tvturn {
+      display: block; position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2;
+      background: var(--blood); color: #fff; font-family: var(--head); font-size: 20px; letter-spacing: 0.08em;
+      padding: 6px 14px 4px; border-radius: 10px; box-shadow: 0 0 24px rgba(216, 50, 42, 0.6); white-space: nowrap;
+    }
+  }
+
   /* demo controls (only with ?demo) */
   #demo {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
@@ -339,6 +373,7 @@
   <header>
     <div class="logo">SURVIVE <span>OR</span> DIE</div>
     <div class="hright">
+      <button id="tv" class="mute tv hidden" type="button" aria-label="Show the host's screen"></button>
       <button id="voice" class="mute voice hidden" type="button" aria-label="Voice chat"></button>
       <button id="mute" class="mute" type="button" aria-label="Sound on or off"></button>
       <div class="who"><span id="dot" class="dot"></span><span id="who">Not connected</span></div>
@@ -347,6 +382,14 @@
   <div id="roster" class="hidden"></div>
 
   <main>
+    <!-- THE HOST'S SCREEN, LIVE (only while the host streams) -->
+    <div id="tvbox" class="hidden">
+      <video id="tvv" playsinline autoplay muted></video>
+      <div id="tvmsg">Connecting to the host's screen…</div>
+      <button id="tvsnd" class="hidden" type="button"></button>
+      <div id="tvturn">YOUR TURN - TURN YOUR PHONE UPRIGHT</div>
+    </div>
+
     <!-- JOIN -->
     <section id="view-join" class="hero">
       <h1>Survive<span>or die</span></h1>
@@ -569,6 +612,7 @@
     ws.onclose = function () {
       setStatus(false, wantJoin ? "Reconnecting…" : "Not connected");
       Voice.dropped();
+      TV.dropped();
       if (wantJoin) {
         if (!currentScreen) wait("Reconnecting…", "Lost connection. Trying again…");
         retry = Math.min(retry + 1, 6);
@@ -582,6 +626,7 @@
     currentScreen = null;
     Voice.stop();
     Voice.setRoom(false, 0, false);
+    TV.dropped();
     drop("sod_pid");
     me.pid = "";
     setStatus(false, "Not connected");
@@ -601,10 +646,13 @@
         if (!currentScreen) wait("You're in!", "Watch the host's screen. Your choices will appear here.");
         else renderScreen(currentScreen);
         Voice.rejoin();
+        TV.joined();
         break;
       case "voice_room":  Voice.setRoom(msg.on, msg.n, true); break;
       case "voice_peers": case "voice_in": case "voice_out": case "voice_sig": case "voice_mute": case "voice_end":
         Voice.handle(msg); break;
+      case "stream_state": case "stream_start": case "stream_sig": case "stream_stop":
+        TV.handle(msg); break;
       case "error":  backToJoin(msg.text || "Something went wrong."); break;
       case "kicked": backToJoin("The host removed you from the game."); break;
       case "host_gone": toast("The host lost connection. Waiting for them to come back…"); break;
@@ -963,6 +1011,147 @@
     };
   })();
 
+  // =================================================================
+  // THE HOST'S SCREEN, LIVE (TV)
+  // The host PC streams its screen from the /stream page; the video
+  // comes straight from that PC (WebRTC), the server only introduces
+  // them. On by default; the TV button in the header turns it off.
+  // Starts muted (phones only allow sound after a tap).
+  // =================================================================
+  var TV = (function () {
+    var want = load("sod_tv") !== "0";
+    var live = false, inGame = false, pc = null, sid = "", cand = [], playing = false, failed = false, tries = 0, small = false;
+    var v = $("tvv");
+    var supported = !!window.RTCPeerConnection;
+
+    var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>';
+
+    function draw() {
+      var b = $("tv");
+      b.classList.toggle("hidden", !inGame || !live || !supported);
+      b.classList.toggle("live", want);
+      b.classList.toggle("off", !want);
+      b.innerHTML = ICON + (want ? "" : '<path d="M3 3l18 18"/>') + "</svg>";
+
+      var box = $("tvbox");
+      var show = inGame && live && want && supported;
+      box.classList.toggle("hidden", !show);
+      box.classList.toggle("play", show && playing);
+      box.classList.toggle("small", small);
+      $("tvmsg").classList.toggle("hidden", playing);
+      $("tvmsg").textContent = failed ? "Can't reach the host's screen from this network. The game still works: watch the host's screen or keep playing here." : "Connecting to the host's screen…";
+
+      var audio = !!(v.srcObject && v.srcObject.getAudioTracks().length);
+      var sb = $("tvsnd");
+      sb.classList.toggle("hidden", !playing || !audio);
+      sb.classList.toggle("on", !v.muted);
+      sb.innerHTML = v.muted ? "TAP FOR SOUND" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+    }
+
+    function close() {
+      if (pc) { pc.ontrack = pc.onicecandidate = pc.onconnectionstatechange = null; try { pc.close(); } catch (e) {} }
+      pc = null; sid = ""; cand = []; playing = false;
+      v.srcObject = null;
+    }
+
+    function ask(again) { send({ t: "stream_want", on: want && supported, again: !!again }); }
+
+    function play() {
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { v.muted = true; v.play().catch(function () {}); draw(); });
+    }
+
+    function start(m) {
+      close();
+      failed = false;
+      sid = m.sid;
+      pc = new RTCPeerConnection({ iceServers: m.ice || [] });
+      pc.ontrack = function (ev) {
+        var st = ev.streams && ev.streams[0];
+        if (!st) { st = v.srcObject || new MediaStream(); st.addTrack(ev.track); }
+        if (v.srcObject !== st) v.srcObject = st;
+        // Sound stays on once the player tapped for it in this visit
+        v.muted = load("sod_tvsnd") !== "1" || !soundOk;
+        play();
+        draw();
+      };
+      pc.onicecandidate = function (ev) { if (ev.candidate) send({ t: "stream_sig", data: { c: ev.candidate.toJSON() } }); };
+      pc.onconnectionstatechange = function () {
+        if (!pc) return;
+        var s = pc.connectionState;
+        if (s === "connected") { tries = 0; failed = false; }
+        if (s === "failed") {
+          close();
+          if (++tries <= 3) setTimeout(function () { if (want && live && inGame) ask(true); }, 2000 * tries);
+          else failed = true;
+        }
+        draw();
+      };
+      draw();
+    }
+
+    function onSig(data) {
+      if (!pc || !data) return;
+      if (data.d) {
+        pc.setRemoteDescription(data.d).then(function () {
+          cand.forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); });
+          cand = [];
+          if (data.d.type !== "offer") return;
+          return pc.createAnswer().then(function (a) { return pc.setLocalDescription(a); }).then(function () {
+            send({ t: "stream_sig", data: { d: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } });
+          });
+        }).catch(function () {});
+      }
+      if (data.c) {
+        if (pc.remoteDescription) pc.addIceCandidate(data.c).catch(function () {});
+        else cand.push(data.c);
+      }
+    }
+
+    var soundOk = false;   // a tap in this visit allows sound
+    v.addEventListener("playing", function () { playing = true; draw(); });
+    v.addEventListener("emptied", function () { playing = false; draw(); });
+
+    $("tvsnd").onclick = function () {
+      soundOk = true;
+      v.muted = !v.muted;
+      save("sod_tvsnd", v.muted ? "0" : "1");
+      play();
+      draw();
+    };
+
+    $("tv").onclick = function () {
+      want = !want;
+      save("sod_tv", want ? "1" : "0");
+      tries = 0; failed = false;
+      if (!want) close();
+      ask(false);
+      draw();
+      toast(want ? "Showing the host's screen." : "The host's screen is hidden on this phone.");
+    };
+
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && v.srcObject && v.paused) play(); });
+    window.addEventListener("pagehide", function () { close(); });
+
+    return {
+      handle: function (m) {
+        switch (m.t) {
+          case "stream_state":
+            live = !!m.live;
+            if (!live) { close(); tries = 0; failed = false; }
+            break;
+          case "stream_start": if (want) start(m); break;
+          case "stream_sig": onSig(m.data); break;
+          case "stream_stop": close(); break;
+        }
+        draw();
+      },
+      joined: function () { inGame = true; tries = 0; failed = false; ask(false); draw(); },
+      dropped: function () { inGame = false; live = false; close(); draw(); },
+      choosing: function (c) { small = !!c; draw(); }
+    };
+  })();
+
   // ---------- roster strip ----------
   function hpColor(hp) {
     return hp > 60 ? "var(--ok)" : (hp > 30 ? "var(--amber)" : "var(--blood)");
@@ -1284,6 +1473,8 @@
     requestAnimationFrame(function () {
       story.classList.toggle("end", story.scrollHeight <= story.clientHeight + 4);
     });
+
+    TV.choosing(choosing);
 
     var fresh = choosing && (s.id !== lastScreenId || !hadButtons);
     $("s-turn").classList.toggle("hidden", !choosing);
