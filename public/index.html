@@ -7,16 +7,18 @@
 <title>Survive or Die</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0b0908;
-    --panel: rgba(28, 22, 19, 0.88);
-    --panel-2: rgba(40, 31, 26, 0.92);
-    --line: rgba(255, 235, 210, 0.12);
-    --text: #f3ece0;
-    --story: #e4dccd;
-    --muted: #a99d8a;
+    --panel: rgba(16, 12, 10, 0.66);
+    --panel-2: rgba(26, 20, 17, 0.72);
+    --line: rgba(255, 235, 210, 0.16);
+    --text: #f6f0e6;
+    --story: #f1e9dc;
+    --muted: #c4b8a6;
+    --glass: blur(14px) saturate(1.25);
+    --read: Literata, Georgia, "Times New Roman", serif;
     --blood: #d8322a;
     --blood-dim: #6e1410;
     --amber: #f2b230;
@@ -43,20 +45,31 @@
 
   /* ---------- atmosphere: scene picture, vignette, grain ---------- */
   #scene {
-    position: fixed; inset: -20px; z-index: 0;
-    background-size: cover; background-position: center;
-    filter: blur(3px) saturate(0.7) brightness(0.45);
+    position: fixed; inset: 0; z-index: 0;
+    background-size: cover; background-position: center 35%;
+    filter: saturate(1.05) brightness(0.92);
     opacity: 0; transition: opacity 1.2s ease;
+    transform-origin: 50% 30%;
   }
-  #scene.on { opacity: 1; }
+  #scene.on { opacity: 1; animation: drift 38s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: scale(1.02); } to { transform: scale(1.12) translateY(-1.5%); } }
+  @media (prefers-reduced-motion: reduce) { #scene.on { animation: none; } }
   .vignette {
     position: fixed; inset: 0; z-index: 1; pointer-events: none;
     background:
       radial-gradient(ellipse at 50% 0%, rgba(216, 50, 42, 0.16), transparent 55%),
       radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(0, 0, 0, 0.85) 100%);
+    transition: background 0.8s ease;
+  }
+  /* with a picture: clear at the top, dark under the words */
+  body.has-scene .vignette {
+    background:
+      linear-gradient(to bottom, rgba(8, 6, 5, 0.55) 0, rgba(8, 6, 5, 0.05) 14%, rgba(8, 6, 5, 0.0) 24%,
+        rgba(8, 6, 5, 0.55) 44%, rgba(8, 6, 5, 0.82) 64%, rgba(8, 6, 5, 0.9) 100%),
+      radial-gradient(ellipse at 50% 30%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
   }
   .grain {
-    position: fixed; inset: -50%; z-index: 2; pointer-events: none; opacity: 0.09;
+    position: fixed; inset: -50%; z-index: 2; pointer-events: none; opacity: 0.06;
     background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
     animation: grain 0.8s steps(4) infinite;
   }
@@ -70,10 +83,10 @@
   header {
     padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    background: linear-gradient(rgba(11, 9, 8, 0.95), rgba(11, 9, 8, 0.6));
+    background: linear-gradient(rgba(11, 9, 8, 0.78), rgba(11, 9, 8, 0.35));
     border-bottom: 1px solid var(--line);
     position: sticky; top: 0; z-index: 10;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
   }
   .logo { font-family: var(--head); font-size: 24px; letter-spacing: 0.06em; line-height: 1; white-space: nowrap; flex: none; }
   .logo span { color: var(--blood); }
@@ -103,6 +116,7 @@
   .mate {
     flex: none; min-width: 92px; padding: 7px 9px 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
   }
   .mate.me { border-color: rgba(242, 178, 48, 0.6); }
   .mate .n { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
@@ -117,19 +131,26 @@
   /* ---------- type ---------- */
   h1 {
     font-family: var(--head); font-weight: 400;
-    font-size: 40px; line-height: 0.95; letter-spacing: 0.02em;
-    margin: 8px 0 12px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
+    font-size: 44px; line-height: 0.95; letter-spacing: 0.03em;
+    margin: 8px 0 12px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9), 0 4px 26px rgba(0, 0, 0, 0.85);
   }
+  /* a picture behind the screen: room at the top to see it, the title sitting on its lower edge */
+  body.has-scene #view-screen { padding-top: 24vh; transition: padding-top 0.4s ease; }
+  body.has-scene #view-screen.choosing { padding-top: 11vh; }
+  body.has-scene #view-screen h1 { font-size: 48px; }
   p { line-height: 1.5; margin: 0 0 14px; white-space: pre-wrap; }
   .muted { color: var(--muted); }
 
   .story {
     background: var(--panel); border: 1px solid var(--line);
     border-left: 3px solid var(--blood);
-    border-radius: 4px 12px 12px 4px;
-    padding: 14px 15px; margin: 0 0 14px;
-    color: var(--story); font-size: 16px; line-height: 1.55;
-    white-space: pre-wrap; max-height: 46vh; overflow-y: auto;
+    border-radius: 4px 14px 14px 4px;
+    padding: 16px 17px; margin: 0 0 14px;
+    color: var(--story); font-family: var(--read); font-size: 17.5px; line-height: 1.62;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    white-space: pre-wrap; max-height: 50vh; overflow-y: auto;
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
   }
   .story:empty { display: none; }
   /* While choosing, keep the story short so the buttons stay close
@@ -159,13 +180,14 @@
 
   /* ---------- player card ---------- */
   .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
     padding: 12px 14px; margin: 0 0 14px;
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
   }
   .hp-row { display: flex; align-items: baseline; justify-content: space-between; }
   .hp-num { font-family: var(--head); font-size: 30px; line-height: 1; }
   .hp-num small { font-size: 16px; color: var(--muted); }
-  .lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+  .lbl { font-size: 12px; font-weight: 800; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
   .card .bar { height: 8px; margin: 6px 0 10px; }
   .weapon { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .weapon b { font-family: var(--head); font-size: 22px; font-weight: 400; letter-spacing: 0.04em; margin-right: 4px; }
@@ -185,14 +207,16 @@
   .group-h { margin: 18px 0 8px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .btn {
-    position: relative; display: block; width: 100%;
-    padding: 14px 14px; border-radius: 12px;
+    position: relative; display: block; width: 100%; min-height: 56px;
+    padding: 14px 16px; border-radius: 14px;
     border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
-    font-size: 17px; font-weight: 800; letter-spacing: 0.02em; text-align: left;
-    transition: transform 0.08s ease, filter 0.15s;
+    font-size: 17px; font-weight: 700; letter-spacing: 0.015em; text-align: left; line-height: 1.25;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+    transition: transform 0.08s ease, filter 0.15s, border-color 0.15s;
   }
-  .list .btn + .btn { margin-top: 8px; }
-  .btn small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 4px; letter-spacing: 0; line-height: 1.35; }
+  .list .btn + .btn { margin-top: 10px; }
+  .btn small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); margin-top: 5px; letter-spacing: 0; line-height: 1.4; }
   .btn:active { transform: scale(0.97); filter: brightness(1.2); }
   .btn:disabled { opacity: 0.35; filter: grayscale(0.8); }
 
@@ -215,7 +239,9 @@
   .c-item { --c: var(--item); }
 
   /* Smaller rows: items, people, routes */
-  .row-btn { border-left: 3px solid var(--c, var(--line)); padding: 12px 14px; font-size: 15px; }
+  .row-btn { border-left: 3px solid var(--c, var(--line)); padding: 13px 15px; font-size: 16px; }
+  /* plain choice lists (the island's choices and moves): an accent edge to scan by */
+  .list > .btn:not(.row-btn):not(.primary) { border-left: 3px solid rgba(242, 178, 48, 0.75); }
   .route { --c: var(--amber); display: flex; align-items: center; gap: 12px; }
   .route .arrow { flex: none; font-family: var(--head); font-size: 28px; color: var(--c, var(--amber)); line-height: 1; }
   .stash-lbl { align-self: center; margin-right: 2px; }
@@ -230,6 +256,7 @@
     margin-top: 6px; padding: 22px 16px; text-align: center;
     border: 1px solid rgba(242, 178, 48, 0.4); border-radius: 14px;
     background: radial-gradient(circle at 50% 0%, rgba(242, 178, 48, 0.15), transparent 70%), var(--panel);
+    backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
   }
   .locked .check {
     width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%;
@@ -260,7 +287,7 @@
     border-radius: 50%; animation: spin 0.9s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .note { font-size: 13px; color: var(--muted); text-align: center; margin-top: 16px; }
+  .note { font-size: 14px; color: var(--muted); text-align: center; margin-top: 16px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
   .note:empty { display: none; }
 
   .hidden { display: none !important; }
@@ -1186,14 +1213,15 @@
     if (key === sceneKey) return;
     sceneKey = key;
     var el = $("scene");
-    if (!key) { el.classList.remove("on"); return; }
+    if (!key) { el.classList.remove("on"); document.body.classList.remove("has-scene"); return; }
     var url = (DEMO ? "bg/" : "/bg/") + key + ".jpg";
     var img = new Image();
-    img.onerror = function () { if (sceneKey === key) el.classList.remove("on"); };
+    img.onerror = function () { if (sceneKey === key) { el.classList.remove("on"); document.body.classList.remove("has-scene"); } };
     img.onload = function () {
       if (sceneKey !== key) return;
       el.style.backgroundImage = "url('" + url + "')";
       el.classList.add("on");
+      document.body.classList.add("has-scene");
     };
     img.src = url;
   }
@@ -1466,6 +1494,7 @@
 
     var lockedBox = $("s-locked");
     var choosing = !s.locked && (s.buttons || []).some(function (b) { return !b.disabled; });
+    $("view-screen").classList.toggle("choosing", choosing);
 
     // "Your turn": a new screen with buttons to press
     var story = $("s-text");
@@ -1591,6 +1620,18 @@
         { id: "item_0", label: "USE: BANDAGE", sub: "Heals 15 HP. (No turn used.)", no_auto: true } ] },
       "Platform 6": { t: "screen", id: "p6", title: "Platform 6", bg: "platform6", text: "You made it to Platform 6. The train isn't here yet.\n\nOn the platform: Drew, Bianca.\nStill out there: Jeffrey.", info: info([WPN, BAG]), rl: 5, buttons: [
         { id: "wait", label: "WAIT", sub: "Rest: +10 HP (max 100)" }, { id: "psearch", label: "SEARCH THE PLATFORM", sub: "Items and medical supplies, small risk, no rest" } ] },
+      "Island: arrive": { t: "screen", id: "is_out", title: "The Stone Chapel", bg: "isl_chapel", text: "Bianca got here just ahead of you. Their tracks are fresh, and so is the trouble they stirred up.\n\nThe chapel door hangs off one hinge. Inside, every pew faces the wrong way - toward the back wall, where someone has painted a door that isn't there.", info: ["HP: 72 / 100", "EXPOSURE 18", "PLAN: DEAD FREQUENCY - stage 4 of 9"].concat(players), rl: 5, buttons: [] },
+      "Island: choose": { t: "screen", id: "is_5", title: "The Stone Chapel", bg: "isl_chapel", text: "The bell rope moves on its own. Three slow pulls. Nobody is holding it.", info: ["HP: 72 / 100", "EXPOSURE 18"].concat(players), rl: 5, buttons: [
+        { id: "0", label: "A.  RING IT BACK", sub: "CAREFUL - LORE helps (yours) - PRAYER BOOK (you have it) - good odds" },
+        { id: "1", label: "B.  FOLLOW THE ROPE UP", sub: "SEARCH - NAVIGATE helps - ROPE helps - fair odds" },
+        { id: "2", label: "C.  CUT IT DOWN", sub: "RISKY - FIGHT helps - SURVIVAL KNIFE helps - long odds" },
+        { id: "3", label: "D.  SHARE CLUES WITH BIANCA", sub: "No roll - everyone here learns every clue anyone here knows" } ] },
+      "Island: actions": { t: "screen", id: "is_go_5_1", title: "Action 2 of 4", bg: "isl_lighthouse", text: "You are at THE LIGHTHOUSE. Each move, search or rest uses one action; your encounter happens where you finish.\n\nLAST: Searching: SEARCH (THE KEEPER'S SHED): you find FLARE GUN - a signal anyone can see. HOW IT HELPS: +15% on any choice that names it - at THE LIGHTHOUSE, THE WATCHTOWER.", info: ["HP: 72 / 100"].concat(players), rl: 5, buttons: [
+        { id: "0", label: "REST AT THE LIGHTHOUSE", sub: "+5 HP, exposure -5." }, { id: "1", label: "SEARCH THE LIGHTHOUSE", sub: "Search 2 of 2: hidden ways, things worth carrying." },
+        { id: "2", label: "THE LAMP ROOM", sub: "LIGHTHOUSE CAPE - YOUR PLAN: FINAL TRANSMISSION" }, { id: "3", label: "CLIFF PATH", sub: "LIGHTHOUSE CAPE" },
+        { id: "4", label: "DONE - STAY AT THE LIGHTHOUSE", sub: "3 action(s) left - unused actions are lost." } ] },
+      "Island: haunted": { t: "screen", id: "ih_act_9", title: "You are one of THE HAUNTED", bg: "isl_haunted", text: "You died. You are not gone.\n\nDREAD 4. Drift, and make the living pay.", info: [].concat(players), rl: 5, buttons: [
+        { id: "chill", label: "CHILL", sub: "A cold touch: -5 HP" }, { id: "whisper", label: "WHISPER", sub: "Plant a false clue" }, { id: "rest", label: "WAIT", sub: "Save your dread" } ] },
       "Toast": { toast: "Time's up! You chose HIDE." }
     };
 
