@@ -104,6 +104,8 @@
 
   // code + key come after the # so they never reach any server log
   var hp = new URLSearchParams(location.hash.slice(1));
+  // A new room opened in this same tab: start over with it
+  window.addEventListener("hashchange", function () { location.reload(); });
   var CODE = (hp.get("code") || "").toUpperCase(), KEY = hp.get("key") || "";
 
   var QUALITY = {
