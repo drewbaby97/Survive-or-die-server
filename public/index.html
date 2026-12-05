@@ -163,6 +163,22 @@
   }
   .story.short.end { -webkit-mask-image: none; mask-image: none; }
 
+  /* ---------- the journal: sections that open and close ---------- */
+  #s-journal:empty { display: none; }
+  .jr { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+        background: var(--panel); backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass); }
+  .jr summary {
+    list-style: none; cursor: pointer; padding: 14px 16px; display: flex; align-items: center; gap: 10px;
+    font-family: var(--head); font-size: 23px; letter-spacing: 0.05em; color: var(--amber);
+  }
+  .jr summary::-webkit-details-marker { display: none; }
+  .jr summary::after { content: "+"; margin-left: auto; font-family: Inter, sans-serif; font-size: 22px; color: var(--muted); }
+  .jr[open] summary::after { content: "\2212"; }
+  .jr.now { border-color: rgba(242, 178, 48, 0.55); box-shadow: 0 0 0 1px rgba(242, 178, 48, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35); }
+  .jr .jb { padding: 0 16px 15px; font-size: 16px; line-height: 1.55; color: var(--story); }
+  .jr .jb div + div { margin-top: 7px; }
+  .jr .jb b { color: var(--text); font-weight: 700; }
+
   /* ---------- your turn + timer ---------- */
   .turn {
     display: flex; align-items: center; gap: 10px;
@@ -444,6 +460,7 @@
       <div id="s-timer" class="timer hidden"><i></i></div>
       <h1 id="s-title"></h1>
       <div id="s-text" class="story"></div>
+      <div id="s-journal"></div>
       <div id="s-card" class="card hidden"></div>
       <div id="s-buttons"></div>
       <div id="s-locked" class="locked hidden"></div>
@@ -1476,11 +1493,44 @@
     timerTick = setInterval(tick, 500);
   }
 
+  // ---------- the journal (s.jr from the host: [[heading, text], ...]) ----------
+  var jrOpen = {};
+  function renderJournal(s) {
+    var box = $("s-journal");
+    box.innerHTML = "";
+    if (!s.jr || !s.jr.length) return;
+    $("s-text").textContent = "";
+    s.jr.forEach(function (row, i) {
+      var head = String(row[0] || ""), body = String(row[1] || "");
+      var d = document.createElement("details");
+      d.className = "jr" + (i === 0 ? " now" : "");
+      // the first three start open; after that, whatever the player left open
+      d.open = (head in jrOpen) ? jrOpen[head] : i < 3;
+      d.addEventListener("toggle", function () { jrOpen[head] = d.open; });
+      var sm = document.createElement("summary");
+      sm.textContent = head;
+      d.appendChild(sm);
+      var jb = document.createElement("div");
+      jb.className = "jb";
+      body.split("\n").forEach(function (line) {
+        var ln = document.createElement("div");
+        // "GO TO: ..." - the words before the colon in bold
+        var m = /^([A-Z][A-Z ']{1,20}):\s(.*)$/.exec(line);
+        if (m) { var b = document.createElement("b"); b.textContent = m[1] + ": "; ln.appendChild(b); ln.appendChild(document.createTextNode(m[2])); }
+        else ln.textContent = line;
+        jb.appendChild(ln);
+      });
+      d.appendChild(jb);
+      box.appendChild(d);
+    });
+  }
+
   // ---------- host-driven screens ----------
   // {t:"screen", id, title, text, info:[...], rl, buttons:[{id,label,sub,disabled,style}], note, locked, bg}
   function renderScreen(s, quiet) {
     $("s-title").textContent = s.title || "";
     $("s-text").textContent = s.text || "";
+    renderJournal(s);
     $("s-text").scrollTop = 0;
     $("s-note").textContent = s.note || "";
     setScene(s.bg || "");
@@ -1632,6 +1682,15 @@
         { id: "4", label: "DONE - STAY AT THE LIGHTHOUSE", sub: "3 action(s) left - unused actions are lost." } ] },
       "Island: haunted": { t: "screen", id: "ih_act_9", title: "You are one of THE HAUNTED", bg: "isl_haunted", text: "You died. You are not gone.\n\nDREAD 4. Drift, and make the living pay.", info: [].concat(players), rl: 5, buttons: [
         { id: "chill", label: "CHILL", sub: "A cold touch: -5 HP" }, { id: "whisper", label: "WHISPER", sub: "Plant a false clue" }, { id: "rest", label: "WAIT", sub: "Save your dread" } ] },
+      "Island: journal": { t: "screen", id: "is_go_5_1", title: "Journal", bg: "isl_lighthouse", text: "", info: [].concat(players), rl: 5, jr: [
+        ["RIGHT NOW", "Stage 8 of 9: THE WEATHER WINDOW - clear the runway, test the engine, or go before the storm.\nGO TO: AIRSTRIP RUINS\nNOT YET: needs 2 more plan clues.\nYOU ARE AT: THE LIGHTHOUSE."],
+        ["HEALTH", "72 / 100   EXPOSURE 18\nExposure rises in the dark and underground; at 100 the island takes over. REST lowers it."],
+        ["ITEMS (THE CREW'S BAG)", "FIRST AID KIT - USE on your GO turn: +25 HP\nROPE - +15% when a choice names it\nFLARE GUN - +15% when a choice names it"],
+        ["THE ISLAND", "Haunt 3 of 5. The Pull in 6 rounds. The island's jammer is still running."],
+        ["PLAN: REPAIR THE OLD PLANE", "A small plane sits in a sealed hangar by the old airstrip. Fix it, fuel it, fly out - if the field lets you."],
+        ["CREW", "YOUR CREW on this plan: Bianca - one stage, one bag, one set of plan clues."],
+        ["CLUES (5)", "THE AIRSTRIP LOG (REPAIR THE OLD PLANE)\nTHE FUEL CACHE (REPAIR THE OLD PLANE)\nTHE CRASH CYCLE (DEAD FREQUENCY, REPAIR THE OLD PLANE)"] ],
+        buttons: [{ id: "jr_back", label: "< BACK", sub: "back to action 2 of 4", no_auto: true }] },
       "Toast": { toast: "Time's up! You chose HIDE." }
     };
 
