@@ -352,24 +352,7 @@ function onJoin(ws, msg) {
 
     // Reconnect with a known player id
     if (msg.pid && room.players.has(msg.pid)) {
-        const p = room.players.get(msg.pid);
-        if (p.ws && p.ws !== ws) {
-            try { p.ws.close(); } catch (e) {}
-        }
-        p.ws = ws;
-        ws.role = "player";
-        ws.room = room;
-        ws.pid = p.pid;
-
-        // A fresh connection is not in the voice room yet (the page joins again)
-        voiceLeave(room, p);
-        streamStop(room, p);
-
-        send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
-        voiceRoom(room, ws);
-        streamState(room, ws);
-        send(room.host, { t: "player_rejoin", pid: p.pid, name: p.name });
-        if (!room.host) send(ws, { t: "host_gone" });
+        rejoinAs(ws, room, room.players.get(msg.pid));
         return;
     }
 
@@ -377,6 +360,34 @@ function onJoin(ws, msg) {
 
     if (!name) {
         send(ws, { t: "error", text: "Please enter a name." });
+        return;
+    }
+
+    // Rejoin by name: a phone that lost power (or a new phone, or a cleared browser) has no player
+    // id any more. If the player with that name is not connected, this is them coming back. If
+    // their old connection still looks open, check it is really alive first - a phone that died
+    // leaves its socket "open" until the next ping.
+    const same = [...room.players.values()].find(p => p.name.toLowerCase() === name.toLowerCase());
+
+    if (same) {
+        const old = same.ws;
+
+        if (!old || old.readyState !== 1) {
+            rejoinAs(ws, room, same);
+            return;
+        }
+
+        old.isAlive = false;
+        try { old.ping(); } catch (e) {}
+        setTimeout(() => {
+            if (ws.readyState !== 1 || ws.role) return;
+            if (same.ws === old && old.readyState === 1 && old.isAlive) {
+                send(ws, { t: "error", text: "Someone already has that name. If that's you, close the game on your other phone or tab and try again." });
+                return;
+            }
+            try { if (old.readyState === 1) old.terminate(); } catch (e) {}
+            rejoinAs(ws, room, same);
+        }, 4000);
         return;
     }
 
@@ -403,6 +414,27 @@ function onJoin(ws, msg) {
     voiceRoom(room, ws);
     streamState(room, ws);
     send(room.host, { t: "player_join", pid: p.pid, name: p.name });
+    if (!room.host) send(ws, { t: "host_gone" });
+}
+
+// Put this connection in an existing player's place (same id, same name, same seat in the game)
+function rejoinAs(ws, room, p) {
+    if (p.ws && p.ws !== ws) {
+        try { p.ws.close(); } catch (e) {}
+    }
+    p.ws = ws;
+    ws.role = "player";
+    ws.room = room;
+    ws.pid = p.pid;
+
+    // A fresh connection is not in the voice room yet (the page joins again)
+    voiceLeave(room, p);
+    streamStop(room, p);
+
+    send(ws, { t: "joined", pid: p.pid, name: p.name, code: room.code });
+    voiceRoom(room, ws);
+    streamState(room, ws);
+    send(room.host, { t: "player_rejoin", pid: p.pid, name: p.name });
     if (!room.host) send(ws, { t: "host_gone" });
 }
 
