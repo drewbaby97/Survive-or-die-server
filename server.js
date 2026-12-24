@@ -46,6 +46,9 @@
 // STREAMING PAGE (/stream, on the host PC) -> SERVER
 //   {t:"stream_hello", code, key}         -> {t:"stream_ok", code, ice, relay}
 //   {t:"stream_sig", to, data}            to one phone
+//   {t:"hostvoice_hello", code, key}      -> {t:"hostvoice_ok"}: a second connection from the same page.
+//                                         The host's microphone, in the voice room as "HOST" (see VOICE);
+//                                         after this it speaks the same voice_* messages as a phone
 // SERVER -> STREAMING PAGE
 //   {t:"stream_viewer", sid, name} {t:"stream_sig", from, data} {t:"stream_bye", sid} {t:"error", text}
 // ============================================================
@@ -192,6 +195,7 @@ setInterval(() => {
                 if (p.ws) p.ws.close();
             }
             streamClose(room, "This game has ended.");
+            hostVoiceClose(room, "This game has ended.");
             rooms.delete(code);
         }
     }
@@ -229,11 +233,13 @@ wss.on("connection", (ws) => {
         if (ws.role === "host") return onHostMessage(ws, msg);
         if (ws.role === "player") return onPlayerMessage(ws, msg);
         if (ws.role === "streamer") return onStreamerMessage(ws, msg);
+        if (ws.role === "hostvoice") return onHostVoiceMessage(ws, msg);
 
         // First message decides the role
         if (msg.t === "host_create" || msg.t === "host_resume") return onHostHello(ws, msg);
         if (msg.t === "join") return onJoin(ws, msg);
         if (msg.t === "stream_hello") return onStreamerHello(ws, msg);
+        if (msg.t === "hostvoice_hello") return onHostVoiceHello(ws, msg);
     });
 
     ws.on("close", () => onClose(ws));
@@ -304,7 +310,7 @@ function onHostMessage(ws, msg) {
         case "voice": {
             room.voiceOn = !!msg.on;
             if (!room.voiceOn) {
-                for (const p of room.players.values()) voiceLeave(room, p, "The host turned voice chat off.");
+                for (const p of voicePeers(room)) voiceLeave(room, p, "The host turned voice chat off.");
             }
             voiceRoom(room);
             break;
@@ -329,6 +335,7 @@ function onHostMessage(ws, msg) {
                 if (p.ws) p.ws.close();
             }
             streamClose(room, "The host closed the game.");
+            hostVoiceClose(room, "The host closed the game.");
             rooms.delete(room.code);
             ws.room = null;
             break;
@@ -542,7 +549,9 @@ function iceServers(p) {   // p: anything with a .vid (used in the relay login n
 }
 
 function voicePeers(room) {
-    return [...room.players.values()].filter(p => p.vid);
+    const all = [...room.players.values()];
+    if (room.hostVoice) all.push(room.hostVoice);   // the host talks too
+    return all.filter(p => p.vid);
 }
 
 // Tell one phone, or all of them, whether voice is allowed and how many talk
@@ -551,6 +560,7 @@ function voiceRoom(room, ws) {
 
     if (ws) return send(ws, msg);
     for (const p of room.players.values()) send(p.ws, msg);
+    if (room.hostVoice) send(room.hostVoice.ws, msg);
 }
 
 function voiceLeave(room, p, text) {
@@ -612,6 +622,46 @@ function onVoice(ws, room, p, msg) {
             break;
         }
     }
+}
+
+
+// ---- the host in the voice room ----
+// The game itself has no microphone, so the host talks from the page it opens on its own PC
+// (/stream#code=...&key=...). The secret key proves it's the host. room.hostVoice looks like a
+// player to the voice code ({ name, ws, vid }) but is never a player of the game.
+
+function onHostVoiceHello(ws, msg) {
+    const room = rooms.get(String(msg.code || "").toUpperCase().trim());
+
+    if (!room || !msg.key || room.key !== msg.key) {
+        send(ws, { t: "error", text: "This game room is not open any more. Open this page again from the game." });
+        return;
+    }
+
+    hostVoiceClose(room, "Voice chat moved to another window.");
+
+    ws.role = "hostvoice";
+    ws.room = room;
+    room.hostVoice = { name: "HOST", ws, vid: null };
+
+    send(ws, { t: "hostvoice_ok" });
+    voiceRoom(room, ws);
+}
+
+function onHostVoiceMessage(ws, msg) {
+    const room = ws.room;
+    if (!room || !room.hostVoice || room.hostVoice.ws !== ws || !msg.t.startsWith("voice_")) return;
+    onVoice(ws, room, room.hostVoice, msg);
+}
+
+function hostVoiceClose(room, text) {
+    const h = room.hostVoice;
+    if (!h) return;
+    voiceLeave(room, h);
+    room.hostVoice = null;
+    h.ws.room = null;
+    if (text) send(h.ws, { t: "error", text });
+    try { h.ws.close(); } catch (e) {}
 }
 
 
@@ -761,6 +811,11 @@ function onClose(ws) {
 
     if (ws.role === "streamer") {
         if (room.streamer === ws) streamEnded(room);
+        return;
+    }
+
+    if (ws.role === "hostvoice") {
+        if (room.hostVoice && room.hostVoice.ws === ws) hostVoiceClose(room);
         return;
     }
 
