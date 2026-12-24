@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Survive or Die - Stream to phones</title>
+<title>Survive or Die - Host voice and stream</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -44,18 +44,35 @@
   .viewer .st { color: var(--muted); }
   .viewer .st.ok { color: var(--ok); }
   .viewer .st.bad { color: #ff8a80; }
+  .viewer.talk span:first-child { color: var(--ok); font-weight: 800; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="logo">SURVIVE <span>OR</span> DIE</div>
-  <h1>Stream to phones</h1>
-  <div class="muted" id="room">Shows this computer's screen live on every phone in the game.</div>
+  <h1>Host voice and stream</h1>
+  <div class="muted" id="room">Talk with the players, and show this computer's screen on their phones.</div>
 
   <div class="card" id="nokey">
     <b class="bad">Open this page from the game.</b>
-    <div class="muted">In the game, while hosting online: press ESC, open SOUND, then click STREAM TO PHONES. The game opens this page with your room's secret key.</div>
+    <div class="muted">In the game's online lobby, click VOICE CHAT + SCREEN TO PHONES. During a game: press ESC, open SOUND, then click HOST VOICE + STREAM. The game opens this page with your room's secret key.</div>
+  </div>
+
+  <div class="card hidden" id="voice">
+    <div class="row" style="justify-content:space-between">
+      <div><b style="font-size:18px">1. Voice chat</b><div class="muted" id="vstate">Hear the players and talk to them.</div></div>
+      <div class="row">
+        <button id="vmute" class="hidden" type="button">MUTE MY MIC</button>
+        <button class="go" id="vjoin" type="button">JOIN VOICE</button>
+      </div>
+    </div>
+    <div class="row hidden" id="vopts" style="margin-top:12px">
+      <label class="muted">Players' volume <input id="vvol" type="range" min="0" max="100" value="100"></label>
+      <button id="vplay" class="hidden" type="button">CLICK TO HEAR THE PLAYERS</button>
+    </div>
+    <div class="viewers" id="vpeers"></div>
+    <div class="muted" style="margin-top:10px;font-size:13px">Players join with JOIN VOICE on their phones. Keep this tab open while you play. Headphones stop the game's sound from getting into your microphone.</div>
   </div>
 
   <div class="card hidden" id="nosupport">
@@ -64,7 +81,7 @@
   </div>
 
   <div class="card hidden" id="setup">
-    <b>How to share</b>
+    <b style="font-size:18px">2. Show your screen (optional)</b>
     <ol>
       <li>Click <b class="k">START SHARING</b>.</li>
       <li>For the game's sound too: pick <b class="k">Entire screen</b> and switch on <b class="k">Also share system audio</b>. (Picking only the game window works too, but without sound.)</li>
@@ -118,7 +135,7 @@
 
   if (!CODE || !KEY) { $("nokey").classList.remove("hidden"); return; }
   $("nokey").classList.add("hidden");
-  $("room").textContent = "Room " + CODE + ". Shows this computer's screen live on every phone in the game.";
+  $("room").textContent = "Room " + CODE + ". Talk with the players, and show this computer's screen on their phones.";
   var canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.RTCPeerConnection);
   if (!canShare) $("nosupport").classList.remove("hidden");
   $("setup").classList.remove("hidden");
@@ -131,7 +148,8 @@
     err("");
     navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      // restrictOwnAudio: the players' voices play on this page - don't send them back to the phones
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true },
       systemAudio: "include", selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false
     }).then(begin).catch(function (e) {
       if (e && e.name === "NotAllowedError") err("Sharing was cancelled. Click START SHARING to try again.");
@@ -298,7 +316,216 @@
     });
   }
 
-  window.addEventListener("beforeunload", function (e) { if (sharing) { e.preventDefault(); e.returnValue = ""; } });
+  // =================================================================
+  // THE HOST'S VOICE
+  // The game has no microphone, so the host talks from here. It joins the phones' own voice room
+  // as "HOST" on its own connection (hostvoice_hello + the room key): same messages as a phone,
+  // sound straight from this page to each phone and back. Nothing is recorded.
+  // =================================================================
+  (function () {
+    var vws = null, mic = null, on = false, asking = false, muted = false, peers = {}, vice = [], allowed = true, again = 0, actx = null, meAn = null, meTalk = false, vol = 1, note = "", bad = false;
+
+    $("voice").classList.remove("hidden");
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.RTCPeerConnection)) {
+      $("vjoin").disabled = true; note = "This browser can't use voice chat. Open this page in Chrome or Edge."; bad = true;
+    }
+
+    function vsend(o) { if (vws && vws.readyState === 1) vws.send(JSON.stringify(o)); }
+    function sig(vid, data) { vsend({ t: "voice_sig", to: vid, data: data }); }
+
+    function join() {
+      if (on || asking) return;
+      asking = true; note = "Asking for the microphone\u2026"; bad = false; vdraw();
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false })
+        .then(function (st) {
+          asking = false; mic = st; on = true; note = "";
+          mic.getAudioTracks().forEach(function (t) { t.enabled = !muted; t.onended = function () { leave("The microphone was lost. Click JOIN VOICE to try again."); }; });
+          try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+          meAn = analyser(mic);
+          link(); vdraw();
+        })
+        .catch(function (e) {
+          asking = false; bad = true;
+          var n = e && e.name;
+          note = n === "NotAllowedError" ? "The microphone is blocked. Allow it for this page (the icon at the left of the address bar), then try again."
+            : n === "NotFoundError" ? "No microphone was found on this computer."
+            : n === "NotReadableError" ? "Another program is using the microphone. Close it and try again."
+            : "The microphone could not be started.";
+          vdraw();
+        });
+    }
+
+    function leave(why) {
+      on = false;
+      drop();
+      if (mic) mic.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
+      mic = null; meAn = null; meTalk = false;
+      if (vws) { vws.onclose = null; try { vws.close(); } catch (e) {} vws = null; }
+      note = why || ""; bad = !!why;
+      vdraw();
+    }
+
+    function link() {
+      vws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/");
+      vws.onopen = function () { vsend({ t: "hostvoice_hello", code: CODE, key: KEY }); };
+      vws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } got(m); };
+      vws.onclose = function () {
+        drop(); vdraw();
+        if (!on) return;
+        again = Math.min(again + 1, 6);
+        setTimeout(function () { if (on) link(); }, 800 * again);
+      };
+    }
+    setInterval(function () { vsend({ t: "ping" }); }, 20000);
+
+    function got(m) {
+      switch (m.t) {
+        case "hostvoice_ok": again = 0; vsend({ t: "voice_join", muted: muted }); break;
+        case "voice_room": allowed = m.on; break;
+        case "voice_peers": drop(); vice = m.ice || []; (m.peers || []).forEach(function (p) { add(p.vid, p.name, p.muted, true); }); break;
+        case "voice_in": add(m.vid, m.name, m.muted, false); break;
+        case "voice_out": close(m.vid); break;
+        case "voice_mute": if (peers[m.vid]) peers[m.vid].muted = !!m.muted; break;
+        case "voice_sig": onsig(m); return;
+        case "voice_end": leave(m.text === "The host turned voice chat off." ? "Voice chat is off. In the game: ESC > SOUND > PHONE VOICE CHAT." : m.text); return;
+        case "error": leave(m.text); return;
+      }
+      vdraw();
+    }
+
+    function drop() { Object.keys(peers).forEach(close); }
+    function close(vid) {
+      var p = peers[vid];
+      if (!p) return;
+      delete peers[vid];
+      p.pc.onicecandidate = p.pc.ontrack = p.pc.onconnectionstatechange = null;
+      try { p.pc.close(); } catch (e) {}
+      if (p.el) { p.el.srcObject = null; p.el.remove(); }
+    }
+
+    // out = this side calls (the newcomer always does)
+    function add(vid, name, isMuted, out) {
+      close(vid);
+      if (!mic) return;
+      var pc = new RTCPeerConnection({ iceServers: vice });
+      var p = peers[vid] = { vid: vid, name: name, muted: !!isMuted, out: out, pc: pc, state: "connecting", since: Date.now(), tries: 0, cand: [], talk: false };
+      mic.getAudioTracks().forEach(function (t) { pc.addTrack(t, mic); });
+      pc.onicecandidate = function (ev) { if (ev.candidate) sig(vid, { c: ev.candidate.toJSON() }); };
+      pc.ontrack = function (ev) {
+        var st = ev.streams[0] || new MediaStream([ev.track]);
+        if (!p.el) { p.el = document.createElement("audio"); p.el.autoplay = true; p.el.style.display = "none"; document.body.appendChild(p.el); }
+        p.el.srcObject = st; p.el.volume = vol; p.an = analyser(st);
+        var pl = p.el.play();
+        if (pl && pl.catch) pl.catch(function () { $("vplay").classList.remove("hidden"); });
+      };
+      pc.onconnectionstatechange = function () {
+        if (peers[vid] !== p) return;
+        var c = pc.connectionState;
+        if (c === "connected") { p.state = "on"; p.tries = 0; }
+        else if (c === "failed") retry(p);
+        else if (c === "disconnected") { p.state = "connecting"; p.since = Date.now(); }
+        vdraw();
+      };
+      if (out) call(p, false);
+    }
+
+    function call(p, restart) {
+      p.pc.createOffer({ iceRestart: !!restart })
+        .then(function (d) { return p.pc.setLocalDescription(d); })
+        .then(function () { sig(p.vid, { d: { type: p.pc.localDescription.type, sdp: p.pc.localDescription.sdp } }); })
+        .catch(function () { p.state = "failed"; vdraw(); });
+    }
+
+    function retry(p) {
+      if (p.tries >= 3) { p.state = "failed"; return; }
+      p.tries++; p.state = "connecting"; p.since = Date.now();
+      if (p.out) call(p, true); else sig(p.vid, { r: 1 });
+    }
+
+    function onsig(m) {
+      var p = peers[m.from], d = m.data || {};
+      if (!p) return;
+      if (d.d && typeof d.d.sdp === "string") {
+        if ((d.d.type === "offer") === p.out) return;
+        p.pc.setRemoteDescription({ type: d.d.type, sdp: d.d.sdp }).then(function () {
+          p.cand.forEach(function (c) { p.pc.addIceCandidate(c).catch(function () {}); });
+          p.cand = [];
+          if (d.d.type !== "offer") return;
+          return p.pc.createAnswer().then(function (a) { return p.pc.setLocalDescription(a); })
+            .then(function () { sig(p.vid, { d: { type: p.pc.localDescription.type, sdp: p.pc.localDescription.sdp } }); });
+        }).catch(function () { p.state = "failed"; vdraw(); });
+      } else if (d.r) {
+        if (p.out && p.tries < 3) { p.tries++; p.state = "connecting"; p.since = Date.now(); call(p, true); vdraw(); }
+      } else if (d.c) {
+        if (p.pc.remoteDescription) p.pc.addIceCandidate(d.c).catch(function () {});
+        else if (p.cand.length < 80) p.cand.push(d.c);
+      }
+    }
+
+    // who is talking, and links stuck for 15 seconds
+    function analyser(st) {
+      if (!actx) return null;
+      try { var an = actx.createAnalyser(); an.fftSize = 512; actx.createMediaStreamSource(st).connect(an); return { an: an, buf: new Uint8Array(512) }; } catch (e) { return null; }
+    }
+    function loud(a) {
+      if (!a) return false;
+      a.an.getByteTimeDomainData(a.buf);
+      var s = 0;
+      for (var i = 0; i < a.buf.length; i++) { var v = (a.buf[i] - 128) / 128; s += v * v; }
+      return Math.sqrt(s / a.buf.length) > 0.025;
+    }
+    setInterval(function () {
+      if (!on) return;
+      var now = Date.now(), ch = false;
+      function upd(o, k, l) { if (l) o.at = now; var t = !!o.at && now - o.at < 450; if (t !== o[k]) { o[k] = t; ch = true; } }
+      Object.keys(peers).forEach(function (k) {
+        var p = peers[k];
+        upd(p, "talk", !p.muted && loud(p.an));
+        if (p.state === "connecting" && now - p.since > 15000) { retry(p); ch = true; }
+      });
+      upd(self_, "talk", !muted && loud(meAn));
+      if (ch) vdraw();
+    }, 150);
+    var self_ = { talk: false };
+
+    $("vjoin").onclick = function () { if (on) leave(""); else join(); };
+    $("vmute").onclick = function () {
+      muted = !muted;
+      if (mic) mic.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+      vsend({ t: "voice_mute", muted: muted });
+      vdraw();
+    };
+    $("vvol").oninput = function () { vol = $("vvol").value / 100; Object.keys(peers).forEach(function (k) { if (peers[k].el) peers[k].el.volume = vol; }); };
+    $("vplay").onclick = function () { $("vplay").classList.add("hidden"); if (actx) actx.resume(); Object.keys(peers).forEach(function (k) { if (peers[k].el) peers[k].el.play().catch(function () {}); }); };
+
+    function row(name, st, cls, talk) {
+      var r = document.createElement("div"); r.className = "viewer" + (talk ? " talk" : "");
+      var n = document.createElement("span"); n.textContent = name;
+      var s = document.createElement("span"); s.className = "st " + cls; s.textContent = st;
+      r.appendChild(n); r.appendChild(s); $("vpeers").appendChild(r);
+    }
+    function vdraw() {
+      var ks = Object.keys(peers), live = vws && vws.readyState === 1;
+      $("vjoin").textContent = on ? "LEAVE VOICE" : "JOIN VOICE";
+      $("vjoin").classList.toggle("stop", on);
+      $("vmute").classList.toggle("hidden", !on);
+      $("vmute").textContent = muted ? "MIC OFF - UNMUTE" : "MUTE MY MIC";
+      $("vopts").classList.toggle("hidden", !on);
+      $("vstate").className = bad ? "bad" : "muted";
+      $("vstate").textContent = note || (!on ? "Hear the players and talk to them." : !live ? "Connecting\u2026" : ks.length ? "You're in voice chat. The players see you as HOST." : "You're in voice chat. Nobody else has joined yet.");
+      $("vpeers").innerHTML = "";
+      if (!on) return;
+      row("HOST (you)", muted ? "muted" : self_.talk ? "talking" : "mic on", muted ? "" : "ok", self_.talk);
+      ks.forEach(function (k) {
+        var p = peers[k];
+        row(p.name, p.state === "failed" ? "can't connect (network)" : p.state !== "on" ? "connecting" : p.muted ? "muted" : p.talk ? "talking" : "connected", p.state === "failed" ? "bad" : p.state === "on" ? "ok" : "", p.talk);
+      });
+    }
+    window.sodVoiceOn = function () { return on; };
+    vdraw();
+  })();
+
+  window.addEventListener("beforeunload", function (e) { if (sharing || window.sodVoiceOn()) { e.preventDefault(); e.returnValue = ""; } });
 })();
 </script>
 </body>
