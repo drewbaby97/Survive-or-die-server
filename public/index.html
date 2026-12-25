@@ -179,6 +179,52 @@
   .jr .jb div + div { margin-top: 7px; }
   .jr .jb b { color: var(--text); font-weight: 700; }
 
+  /* ---------- the field journal (s.jc): a paper notebook with four pages ---------- */
+  .fj { --ink: #2e2016; --fade: #6f5638; --red: #92261a; --green: #3f6e36;
+        color: var(--ink); background: #e4d3b0; border-radius: 6px 14px 14px 6px; margin: 0 0 16px; overflow: hidden;
+        box-shadow: inset 14px 0 18px -14px rgba(46, 32, 22, 0.75), inset 0 0 44px rgba(120, 84, 40, 0.28), 0 10px 30px rgba(0, 0, 0, 0.6); }
+  .fj-tabs { display: flex; background: #56402b; }
+  .fj-tabs button { flex: 1; border: 0; border-radius: 10px 10px 0 0; margin: 6px 2px 0; padding: 11px 2px 9px; min-height: 46px;
+        background: #7a5d40; color: #f3e6ca; font-family: var(--head); font-size: 20px; letter-spacing: 0.05em; }
+  .fj-tabs button.on { background: #e4d3b0; color: var(--red); }
+  .fj-page { padding: 18px 16px 20px 22px; }
+  .fj h2 { font-family: var(--head); font-weight: 400; font-size: 25px; letter-spacing: 0.04em; line-height: 1.05; margin: 20px 0 8px; color: var(--red);
+        border-bottom: 1px solid rgba(146, 38, 26, 0.35); padding-bottom: 4px; }
+  .fj h2:first-child { margin-top: 0; }
+  .fj p { margin: 0 0 8px; font-size: 17px; line-height: 1.45; white-space: pre-wrap; }
+  .fj .dim { color: var(--fade); font-size: 15px; }
+  .fj-top { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+  .fj-photo { flex: none; width: 46%; background: #f6f0e2; padding: 6px 6px 7px; transform: rotate(-2deg); box-shadow: 0 3px 9px rgba(0, 0, 0, 0.4); }
+  .fj-photo i { display: block; aspect-ratio: 16 / 11; background: #6f5638 center / cover; }
+  .fj-photo b { display: block; margin-top: 6px; text-align: center; font-size: 12.5px; line-height: 1.2; }
+  .fj-id { flex: 1; min-width: 0; }
+  .fj-id .kit { font-family: var(--head); font-size: 27px; line-height: 1; overflow-wrap: anywhere; }
+  .fj-id .sk { font-size: 13px; color: var(--fade); margin: 4px 0 8px; }
+  .fj-bar { margin: 7px 0 0; font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; }
+  .fj-meter { height: 10px; border-radius: 9px; background: rgba(46, 32, 22, 0.2); overflow: hidden; margin-top: 3px; }
+  .fj-meter i { display: block; height: 100%; border-radius: 9px; }
+  .fj-hearts { color: var(--red); font-size: 19px; letter-spacing: 2px; line-height: 1; }
+  .fj-hearts s { color: rgba(46, 32, 22, 0.28); text-decoration: none; }
+  .fj-go { background: var(--red); color: #fff; border-radius: 10px; padding: 12px 14px; margin: 10px 0 6px; }
+  .fj-go small { display: block; color: #ffd696; font-weight: 700; font-size: 13px; letter-spacing: 0.06em; }
+  .fj-go b { display: block; font-size: 20px; line-height: 1.25; margin-top: 2px; }
+  .fj-go span { display: block; color: #ffd696; margin-top: 6px; font-size: 15px; }
+  .fj-trail { display: flex; align-items: center; gap: 5px; margin: 4px 0 6px; }
+  .fj-trail i { flex: 1; height: 10px; border-radius: 9px; background: rgba(46, 32, 22, 0.2); }
+  .fj-trail i.done { background: var(--green); }
+  .fj-trail i.now { background: var(--red); height: 16px; }
+  .fj-stamps { display: flex; gap: 8px; margin: 2px 0 10px; }
+  .fj-stamps i { width: 42px; height: 36px; display: grid; place-items: center; border-radius: 8px; font-style: normal; font-weight: 700; font-size: 19px;
+        border: 2px dashed rgba(46, 32, 22, 0.4); color: rgba(46, 32, 22, 0.55); }
+  .fj-stamps i.got { border: 2px solid var(--green); background: var(--green); color: #fff; }
+  .fj-row { padding: 9px 0; border-bottom: 1px dashed rgba(46, 32, 22, 0.28); }
+  .fj-row:last-child { border-bottom: 0; }
+  .fj-row b { display: block; font-size: 17px; line-height: 1.25; }
+  .fj-row span { display: block; font-size: 14.5px; color: var(--fade); margin-top: 1px; }
+  .fj-row.heal b { color: var(--green); }
+  .fj-tag { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(46, 32, 22, 0.14); }
+  .fj-tag.ok { background: var(--green); color: #fff; }
+
   /* ---------- your turn + timer ---------- */
   .turn {
     display: flex; align-items: center; gap: 10px;
@@ -1493,11 +1539,114 @@
     timerTick = setInterval(tick, 500);
   }
 
+  // ---------- the field journal (s.jc from the host): what now, plan, bag, clues ----------
+  var fjPage = 0;
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+  function cap(t) { t = String(t || ""); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; }
+  function fjMeter(box, label, value, color) {
+    var r = el("div", "fj-bar"); r.appendChild(el("span", "", label)); r.appendChild(el("span", "", value)); box.appendChild(r);
+    var m = el("div", "fj-meter"), i = el("i"); i.style.width = Math.max(0, Math.min(100, +value || 0)) + "%"; i.style.background = color;
+    m.appendChild(i); box.appendChild(m);
+  }
+  function fjRow(box, a, b, cls) { var r = el("div", "fj-row" + (cls ? " " + cls : "")); r.appendChild(el("b", "", a)); if (b) r.appendChild(el("span", "", b)); box.appendChild(r); }
+
+  function fjNow(c, g) {
+    var top = el("div", "fj-top"), ph = el("div", "fj-photo"), im = el("i"), id = el("div", "fj-id");
+    if (/^[a-z0-9_]+$/.test(c.img || "")) im.style.backgroundImage = "url('/bg/" + c.img + ".jpg')";
+    ph.appendChild(im); ph.appendChild(el("b", "", c.place)); top.appendChild(ph);
+    id.appendChild(el("div", "kit", c.kit || c.name));
+    if (c.skills) id.appendChild(el("div", "sk", c.skills));
+    if (c.alive) {
+      var h = el("div", "fj-hearts"); h.setAttribute("role", "img"); h.setAttribute("aria-label", c.lives + " of " + c.lives_max + " lives");
+      for (var i = 0; i < c.lives_max; i++) h.appendChild(el(i < c.lives ? "span" : "s", "", "\u2665"));
+      id.appendChild(h);
+      fjMeter(id, "HEALTH", c.hp, c.hp > 50 ? "#3f6e36" : (c.hp > 25 ? "#b8761a" : "#92261a"));
+      fjMeter(id, "EXPOSURE", c.exposure, "#62488e");
+    } else id.appendChild(el("p", "", "One of the Haunted"));
+    top.appendChild(id); g.appendChild(top);
+
+    if (c.alive && c.next) {
+      g.appendChild(el("h2", "", "Next: " + c.next));
+      if (c.story) g.appendChild(el("p", "", cap(c.story) + "."));
+      if (c.go_to) {
+        var go = el("div", "fj-go"); go.appendChild(el("small", "", "END THE ROUND AT")); go.appendChild(el("b", "", c.go_to));
+        if (c.wait) go.appendChild(el("span", "", "Not yet: " + c.wait));
+        g.appendChild(go);
+      }
+    }
+    if (c.goal) {
+      g.appendChild(el("h2", "", "Secret goal: " + c.goal));
+      g.appendChild(el("p", "", c.goal_text));
+      if (c.goal_done) g.appendChild(el("span", "fj-tag ok", "DONE - your special move is back"));
+      else {
+        if (c.goal_where) { var w = el("p"); w.appendChild(el("b", "", "Where: ")); w.appendChild(document.createTextNode(c.goal_where)); g.appendChild(w); }
+        g.appendChild(el("span", "fj-tag", c.goal_have + " of " + c.goal_need));
+        g.appendChild(el("p", "dim", "Tell nobody. Finish it and your special move comes back.")).style.marginTop = "8px";
+      }
+    }
+    if (c.clock) { g.appendChild(el("h2", "", "The island: haunt " + c.haunt + " of 5")); g.appendChild(el("p", "", c.clock)); }
+    if (c.with_you) g.appendChild(el("p", "dim", "Here with you: " + c.with_you));
+  }
+  function fjPlan(c, g) {
+    g.appendChild(el("h2", "", c.plan || "No plan yet"));
+    if (c.pitch) g.appendChild(el("p", "", c.pitch));
+    if (c.stages) {
+      var t = el("div", "fj-trail");
+      for (var i = 0; i < c.stages; i++) t.appendChild(el("i", i < c.stage ? "done" : (i === c.stage ? "now" : "")));
+      g.appendChild(t);
+      g.appendChild(el("p", "dim", c.stage < c.stages ? "Stage " + (c.stage + 1) + " of " + c.stages : "Every stage done"));
+    }
+    (c.notes || []).forEach(function (n) { g.appendChild(el("h2", "", n[0])); g.appendChild(el("p", "", n[1])); });
+  }
+  function fjBag(c, g) {
+    if (c.special) {
+      g.appendChild(el("h2", "", "Special move: " + c.special));
+      g.appendChild(el("p", "", cap(c.special_text) + "."));
+      g.appendChild(el("span", "fj-tag" + (c.special_ready ? " ok" : ""), c.special_ready ? "READY - free on your turn" : "Used - your secret goal brings it back"));
+    }
+    g.appendChild(el("h2", "", c.bag + " (" + (c.items || []).length + ")"));
+    if (!(c.items || []).length) g.appendChild(el("p", "dim", "Empty. SEARCH to find something."));
+    (c.items || []).forEach(function (i) { fjRow(g, i[0], i[1], i[2] ? "heal" : ""); });
+  }
+  function fjClues(c, g) {
+    g.appendChild(el("h2", "", "Plan clues: " + c.clues_have + " of " + c.clues_need));
+    var s = el("div", "fj-stamps");
+    for (var i = 0; i < c.clues_need; i++) s.appendChild(el("i", i < c.clues_have ? "got" : "", i < c.clues_have ? "\u2713" : "?"));
+    g.appendChild(s);
+    if (c.hint) { var w = el("p"); w.appendChild(el("b", "", "Look next: ")); w.appendChild(document.createTextNode(c.hint)); g.appendChild(w); }
+    g.appendChild(el("h2", "", "Everything you know (" + (c.clues || []).length + ")"));
+    if (!(c.clues || []).length) g.appendChild(el("p", "dim", "Nothing yet. SEARCH places marked LEAD."));
+    (c.clues || []).forEach(function (k) { fjRow(g, k[0], "For " + k[1]); });
+  }
+  function renderField(c, box) {
+    var pages = [["NOW", fjNow], ["PLAN", fjPlan], ["BAG", fjBag], ["CLUES", fjClues]];
+    var fj = el("div", "fj"), tabs = el("div", "fj-tabs"), page = el("div", "fj-page");
+    function draw() {
+      [].forEach.call(tabs.children, function (x, j) { x.classList.toggle("on", j === fjPage); x.setAttribute("aria-pressed", j === fjPage ? "true" : "false"); });
+      page.innerHTML = "";
+      pages[fjPage][1](c, page);
+    }
+    pages.forEach(function (t, i) {
+      var b = el("button", "", t[0]);
+      b.type = "button";
+      b.onclick = function () { fjPage = i; draw(); };
+      tabs.appendChild(b);
+    });
+    fj.appendChild(tabs); fj.appendChild(page); box.appendChild(fj);
+    draw();
+  }
+
   // ---------- the journal (s.jr from the host: [[heading, text], ...]) ----------
   var jrOpen = {};
   function renderJournal(s) {
     var box = $("s-journal");
     box.innerHTML = "";
+    if (s.jc) { $("s-text").textContent = ""; renderField(s.jc, box); return; }
     if (!s.jr || !s.jr.length) return;
     $("s-text").textContent = "";
     s.jr.forEach(function (row, i) {
@@ -1682,7 +1831,15 @@
         { id: "4", label: "DONE - STAY AT THE LIGHTHOUSE", sub: "3 action(s) left - unused actions are lost." } ] },
       "Island: haunted": { t: "screen", id: "ih_act_9", title: "You are one of THE HAUNTED", bg: "isl_haunted", text: "You died. You are not gone.\n\nDREAD 4. Drift, and make the living pay.", info: [].concat(players), rl: 5, buttons: [
         { id: "chill", label: "CHILL", sub: "A cold touch: -5 HP" }, { id: "whisper", label: "WHISPER", sub: "Plant a false clue" }, { id: "rest", label: "WAIT", sub: "Save your dread" } ] },
-      "Island: journal": { t: "screen", id: "is_go_5_1", title: "Journal", bg: "isl_lighthouse", text: "", info: [].concat(players), rl: 5, jr: [
+      "Island: journal": { t: "screen", id: "is_go_5_1", title: "Journal", bg: "isl_lighthouse", text: "", info: [].concat(players), rl: 5,
+        jc: { name: "Drew", alive: true, hp: 72, exposure: 18, lives: 2, lives_max: 3, place: "THE LIGHTHOUSE", img: "isl_lighthouse", with_you: "Bianca", haunt: 3, clock: "The Pull in 6 rounds.",
+          kit: "PATHFINDER", group: "MILITARY SQUAD", skills: "NAVIGATE, FIGHT", special: "FORCED MARCH", special_text: "+3 actions this round", special_ready: true,
+          plan: "REPAIR THE OLD PLANE", pitch: "A small plane sits in a sealed hangar by the old airstrip. Fix it, fuel it, fly out - if the field lets you.", stage: 7, stages: 9,
+          next: "THE WEATHER WINDOW", story: "clear the runway, test the engine, or go before the storm", go_to: "AIRSTRIP RUINS (NORTH-WEST)", wait: "needs 2 more plan clues", hint: "Somebody kept a log of every landing. Try AIRSTRIP RUINS (NORTH-WEST), BROADCAST TOWER (WEST).",
+          clues_have: 2, clues_need: 4, clues: [["THE AIRSTRIP LOG", "REPAIR THE OLD PLANE"], ["THE FUEL CACHE", "REPAIR THE OLD PLANE"], ["THE CRASH CYCLE", "DEAD FREQUENCY, REPAIR THE OLD PLANE"]],
+          items: [["FIRST AID KIT", "+15 HP: use it on your turn", true], ["ROPE", "+15% when a choice names it", false], ["FLARE GUN", "+15% when a choice names it", false]], bag: "THE CREW'S BAG",
+          goal: "THE SHADOW", goal_text: "Spend 3 nights in the same place as Bianca. Don't let them notice.", goal_where: "End the round where they are. Bianca is at LIGHTHOUSE (YOU ARE HERE).", goal_have: 1, goal_need: 3, goal_done: false, goal_hidden: false,
+          notes: [["CREW", "YOUR CREW on this plan: Bianca - one stage, one bag, one set of plan clues."], ["THE PLANE", "AIRFRAME 60. FUEL 40. Parts still missing: SPARK PLUGS."], ["MISSIONS", "LOST FLIGHTS - 2 of 3"]] }, jr: [
         ["RIGHT NOW", "Stage 8 of 9: THE WEATHER WINDOW - clear the runway, test the engine, or go before the storm.\nGO TO: AIRSTRIP RUINS\nNOT YET: needs 2 more plan clues.\nYOU ARE AT: THE LIGHTHOUSE."],
         ["HEALTH", "72 / 100   EXPOSURE 18\nExposure rises in the dark and underground; at 100 the island takes over. REST lowers it."],
         ["ITEMS (THE CREW'S BAG)", "FIRST AID KIT - USE on your GO turn: +25 HP\nROPE - +15% when a choice names it\nFLARE GUN - +15% when a choice names it"],
