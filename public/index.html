@@ -183,6 +183,9 @@
   .fj { --ink: #2e2016; --fade: #6f5638; --red: #92261a; --green: #3f6e36;
         color: var(--ink); background: #e4d3b0; border-radius: 6px 14px 14px 6px; margin: 0 0 16px; overflow: hidden;
         box-shadow: inset 14px 0 18px -14px rgba(46, 32, 22, 0.75), inset 0 0 44px rgba(120, 84, 40, 0.28), 0 10px 30px rgba(0, 0, 0, 0.6); }
+  .fj-close { display: block; width: 100%; margin: 0 0 10px; padding: 13px 14px; min-height: 48px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(0, 0, 0, 0.45); color: var(--text); font: 700 16px Inter, sans-serif; text-align: left; }
+  .fj-close:disabled { opacity: 0.5; }
   .fj-tabs { display: flex; background: #56402b; }
   .fj-tabs button { flex: 1; border: 0; border-radius: 10px 10px 0 0; margin: 6px 2px 0; padding: 11px 2px 9px; min-height: 46px;
         background: #7a5d40; color: #f3e6ca; font-family: var(--head); font-size: 20px; letter-spacing: 0.05em; }
@@ -1481,18 +1484,48 @@
       if (b.sub) btn.appendChild(el("small", null, b.sub));
     }
 
-    btn.onclick = function () {
-      buzz(25);
-      sfx("ui_choice_locked");
-      send({ t: "press", screen: s.id, button: b.id });
-      s.locked = b.label;
-      renderScreen(s, true);
-    };
+    btn.onclick = function () { press(b, s, btn); };
     return btn;
   }
 
+  function press(b, s, btn) {
+    // the buttons can outlive a resent screen: lock the one that is showing now
+    var cur = (currentScreen && currentScreen.id === s.id) ? currentScreen : s;
+    if (!DEMO && (!ws || ws.readyState !== 1)) { toast("No connection. Trying again\u2026"); return; }
+    buzz(25);
+    send({ t: "press", screen: s.id, button: b.id });
+    // JOURNAL and BACK are not a choice: nothing locks, and if no answer comes they can be tapped again
+    if (/^jr_/.test(b.id)) {
+      btn.disabled = true;
+      setTimeout(function () { btn.disabled = false; }, 2000);
+      return;
+    }
+    sfx("ui_choice_locked");
+    cur.locked = b.label;
+    renderScreen(cur, true);
+  }
+
+  // The phone's own back button (or swipe) closes the journal instead of leaving the game
+  var backTrap = false;
+  function trapBack(s) {
+    if (backTrap || !jrBack(s)) return;
+    backTrap = true;
+    try { history.pushState({ sod: 1 }, ""); } catch (e) { backTrap = false; }
+  }
+  function jrBack(s) { return ((s && s.buttons) || []).filter(function (b) { return b.id === "jr_back"; })[0]; }
+  window.addEventListener("popstate", function () {
+    backTrap = false;
+    var b = jrBack(currentScreen);
+    if (b) press(b, currentScreen, {});
+  });
+
+  var btnKey = "";
   function renderButtons(s) {
     var box = $("s-buttons");
+    // the same buttons as before (only somebody's HP changed): leave them alone, or a tap gets lost
+    var key = JSON.stringify([s.id, s.buttons]);
+    if (key === btnKey && box.firstChild) return;
+    btnKey = key;
     box.innerHTML = "";
     var groups = {}, order = [];
     (s.buttons || []).forEach(function (b) {
@@ -1623,7 +1656,7 @@
     if (!(c.clues || []).length) g.appendChild(el("p", "dim", "Nothing yet. SEARCH places marked LEAD."));
     (c.clues || []).forEach(function (k) { fjRow(g, k[0], "For " + k[1]); });
   }
-  function renderField(c, box) {
+  function renderField(c, box, s) {
     var pages = [["NOW", fjNow], ["PLAN", fjPlan], ["BAG", fjBag], ["CLUES", fjClues]];
     var fj = el("div", "fj"), tabs = el("div", "fj-tabs"), page = el("div", "fj-page");
     function draw() {
@@ -1637,18 +1670,29 @@
       b.onclick = function () { fjPage = i; draw(); };
       tabs.appendChild(b);
     });
+    var jb = jrBack(s);
+    if (jb) {
+      var x = el("button", "fj-close", "\u2190  " + cap(jb.sub || "back"));
+      x.type = "button";
+      x.onclick = function () { press(jb, s, x); };
+      box.appendChild(x);
+    }
     fj.appendChild(tabs); fj.appendChild(page); box.appendChild(fj);
     draw();
   }
 
   // ---------- the journal (s.jr from the host: [[heading, text], ...]) ----------
-  var jrOpen = {};
+  var jrOpen = {}, jrKey = "";
   function renderJournal(s) {
     var box = $("s-journal");
+    var key = (s.jc || s.jr) ? JSON.stringify([s.id, s.jc, s.jr]) : "";
+    if (key && key === jrKey && box.firstChild) { $("s-text").textContent = ""; return; }
+    jrKey = key;
     box.innerHTML = "";
-    if (s.jc) { $("s-text").textContent = ""; renderField(s.jc, box); return; }
+    if (s.jc) { $("s-text").textContent = ""; renderField(s.jc, box, s); trapBack(s); return; }
     if (!s.jr || !s.jr.length) return;
     $("s-text").textContent = "";
+    trapBack(s);
     s.jr.forEach(function (row, i) {
       var head = String(row[0] || ""), body = String(row[1] || "");
       var d = document.createElement("details");
@@ -1676,7 +1720,11 @@
 
   // ---------- host-driven screens ----------
   // {t:"screen", id, title, text, info:[...], rl, buttons:[{id,label,sub,disabled,style}], note, locked, bg}
+  var lastTitle = "";
   function renderScreen(s, quiet) {
+    // the same screen again with a new number on it: don't fade it in from the start
+    var same = s.id === lastScreenId && (s.title || "") === lastTitle;
+    lastTitle = s.title || "";
     $("s-title").textContent = s.title || "";
     $("s-text").textContent = s.text || "";
     renderJournal(s);
@@ -1714,7 +1762,7 @@
     hadButtons = choosing;
 
     if (s.locked) {
-      $("s-buttons").innerHTML = "";
+      $("s-buttons").innerHTML = ""; btnKey = "";
       lockedBox.innerHTML = "";
       var c = el("div", "check");
       c.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
@@ -1729,7 +1777,7 @@
     }
 
     startTimer(s);
-    if (!quiet || $("view-screen").classList.contains("hidden")) show("view-screen");
+    if ((!quiet && !same) || $("view-screen").classList.contains("hidden")) show("view-screen");
   }
 
   $("s-text").addEventListener("scroll", function () {
