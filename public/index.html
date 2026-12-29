@@ -346,6 +346,14 @@
   .pl-z small { display: block; color: #ffb4a4; font-size: 12px; }
   .pl-z.s1 { background: rgba(216, 50, 42, 0.25); } .pl-z.s2 { background: rgba(216, 50, 42, 0.42); } .pl-z.s3 { background: rgba(216, 50, 42, 0.62); }
   .pl-z:active, .pl-act:active, .pl-slot:active { filter: brightness(1.4); }
+  .pl-act:disabled { opacity: 0.35; }
+  .pl-see { background: rgba(90, 170, 255, 0.16); border: 1px solid rgba(90, 170, 255, 0.55); border-radius: 12px; padding: 11px 13px; margin-bottom: 12px; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: pre-line; }
+  .pl-card { display: block; width: 100%; font: inherit; color: var(--text); text-align: left; background: linear-gradient(100deg, rgba(222, 176, 82, 0.20), var(--panel) 70%); border: 1px solid rgba(222, 176, 82, 0.6); border-left: 5px solid #deb052; border-radius: 12px; padding: 10px 13px; margin-top: 12px; }
+  .pl-card b { display: block; font-family: var(--head); font-size: 21px; letter-spacing: 0.04em; line-height: 1.1; color: #f0cd84; }
+  .pl-card span { display: block; font-size: 14.5px; margin-top: 3px; line-height: 1.35; }
+  .pl-card.on { border-width: 2px; border-left-width: 7px; background: rgba(222, 176, 82, 0.28); }
+  .pl-card:disabled { opacity: 0.45; }
+  .pl-card:active { filter: brightness(1.3); }
   .pl-go { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
 
   .btn.primary {
@@ -1578,14 +1586,16 @@
   });
 
   // ---------- the planner (s.pl from the host): three actions in a row, each with its place ----------
-  // Answers with one press: "p_" + two letters an action ("p_L0B3D2"), "--" = left empty (the host makes it a BLOCK)
-  var plan = { id: "", acts: [], pick: "", at: -1 };
+  // Answers with one press: "p_" + two letters an action ("p_L0B3D2"), "--" = left empty (the host makes it a BLOCK),
+  // then the trick card, by its place in the hand (P.hand). A FEINT (P.fix = the locked plan): one action may change
+  var plan = { id: "", acts: [], pick: "", at: -1, card: -1, deck: false };
   var PLC = { L: "--run", H: "--fight", S: "--item", B: "--hide", P: "--help", D: "--search" };
   var STAGE = ["", "weakened", "injured", "disabled"];
 
   function plSend(s) {
     var c = "";
     for (var i = 0; i < 3; i++) c += plan.acts[i] || "--";
+    if (s.pl.hand && plan.card >= 0) c += plan.card;
     press({ id: "p_" + c, label: "Your plan" }, s, {});
   }
 
@@ -1606,7 +1616,8 @@
 
   function renderPlanner(s, box) {
     var P = s.pl, by = {};
-    if (plan.id !== s.id) plan = { id: s.id, acts: [], pick: "", at: -1 };
+    var fix = P.fix ? P.fix.match(/../g) : null;
+    if (plan.id !== s.id) plan = { id: s.id, acts: fix ? fix.slice() : [], pick: "", at: -1, card: -1, deck: false };
     P.acts.forEach(function (a) { by[a.k] = a; });
     box.innerHTML = "";
     var again = function () { renderPlanner(s, box); };
@@ -1626,10 +1637,28 @@
     });
     // while aiming, the body needs the room
     var aiming = at < 3 && !!plan.pick;
-    if (!aiming) box.appendChild(vs);
+    if (!aiming && !P.see) box.appendChild(vs);     // a FEINT needs its room for what you saw
     $("s-title").classList.toggle("hidden", aiming);
     $("s-turn").classList.toggle("hidden", aiming);
 
+    // choosing a trick card: only the cards
+    if (plan.deck) {
+      box.innerHTML = "";
+      box.appendChild(el("div", "pl-ask", "Play a trick card?"));
+      box.appendChild(el("div", "pl-hint", "One a duel, face down. You draw a new one after the round."));
+      P.hand.forEach(function (h, j) {
+        var b = el("button", "pl-card" + (plan.card === j ? " on" : "")); b.type = "button";
+        b.appendChild(el("b", "", h.n)); b.appendChild(el("span", "", h.t));
+        if (h.why) { b.disabled = true; b.appendChild(el("span", "", "Not now: " + h.why)); }
+        b.onclick = function () { plan.card = j; plan.deck = false; buzz(15); again(); };
+        box.appendChild(b);
+      });
+      var no = el("button", "btn", "NO CARD"); no.type = "button"; no.style.marginTop = "12px";
+      no.onclick = function () { plan.card = -1; plan.deck = false; again(); }; box.appendChild(no);
+      return;
+    }
+
+    if (P.see && !aiming) box.appendChild(el("div", "pl-see", P.see));
     if (P.last && !plan.acts.length && !plan.pick) box.appendChild(el("div", "pl-last", P.last));
 
     // the three places, with the stamina left after each
@@ -1650,7 +1679,8 @@
     })(i);
     box.appendChild(slots);
 
-    function put(v) { plan.acts[at] = plan.pick + v; plan.pick = ""; plan.at = -1; buzz(15); again(); }
+    // a FEINT changes one action: the others go back to what they were
+    function put(v) { if (fix) plan.acts = fix.slice(); plan.acts[at] = plan.pick + v; plan.pick = ""; plan.at = -1; buzz(15); again(); }
 
     if (at < 3 && !plan.pick) {
       var g = el("div", "pl-acts");
@@ -1662,6 +1692,8 @@
         if (nm.length > 7) b.firstChild.style.fontSize = nm.length > 12 ? "16px" : "19px";
         b.appendChild(el("span", "", a.dmg ? a.dmg + " damage" : (a.k === "P" ? "hit back" : (a.k === "B" ? "guard" : "avoid"))));
         b.appendChild(el("small", "", a.cost + " stamina"));
+        // TWO LEFT BOOTS: not the same action twice
+        if (P.once && plan.acts.some(function (c, j) { return c && j !== at && c.charAt(0) === a.k; })) { b.disabled = true; b.lastChild.textContent = "two left boots"; }
         b.onclick = function () { plan.pick = a.k; buzz(10); again(); };
         g.appendChild(b);
       });
@@ -1694,9 +1726,17 @@
       u.onclick = function () { plan.pick = ""; again(); }; box.appendChild(u);
     }
 
+    if (P.hand && P.hand.length && !plan.pick) {
+      var h = P.hand[plan.card], cb = el("button", "pl-card" + (h ? " on" : "")); cb.type = "button";
+      cb.appendChild(el("b", "", h ? "TRICK CARD: " + h.n : "TRICK CARD: none"));
+      cb.appendChild(el("span", "", h ? h.t : "You have " + P.hand.length + ". Tap to play one, face down."));
+      cb.onclick = function () { plan.deck = true; again(); };
+      box.appendChild(cb);
+    }
+
     if (next === 3 && !plan.pick) {
-      var go = el("div", "pl-go"), k = el("button", "btn primary", "LOCK IT IN"); k.type = "button";
-      k.appendChild(el("small", null, "Tap an action above to change it")); k.lastChild.style.color = "#ffe1da";
+      var go = el("div", "pl-go"), same = fix && fix.join("") === plan.acts.join(""), k = el("button", "btn primary", same ? "KEEP MY PLAN" : "LOCK IT IN"); k.type = "button";
+      k.appendChild(el("small", null, fix ? "Tap one action above to change it" : "Tap an action above to change it")); k.lastChild.style.color = "#ffe1da";
       k.onclick = function () { plSend(s); }; go.appendChild(k); box.appendChild(go);
     }
   }
@@ -2092,6 +2132,23 @@
         buttons: [{ id: "jr_back", label: "< BACK", sub: "back to action 2 of 4", no_auto: true }] },
       "Toast": { toast: "Time's up! You chose HIDE." }
     };
+
+    // The Royal Tournament: planning with a trick card, a FEINT, and TWO LEFT BOOTS in the second three
+    function royal(id, extra) {
+      var P = { ex: 0, hpm: 150, stm: 100, low: 30, last: "",
+        me: { name: "You", hp: 112, st: 100, inj: [0, 0, 0, 0], tag: "LANCE 2 + FIRE - 3 trick cards" }, op: { name: "Bianca", hp: 87, st: 100, inj: [0, 0, 0, 0], tag: "WAR HAMMER + WIND - 4 trick cards" },
+        acts: [["L", "LIGHT", 23, 8, "Fast. Can spoil a slower attack.", "op"], ["H", "HEAVY", 35, 13, "Slow. Hurts most, can break a guard.", "op"], ["S", "FIRE SPELL", 30, 9, "Can't be parried. A block only halves it.", "op"],
+          ["B", "BLOCK", 3, 0, "Stops a hit on that spot.", "me"], ["P", "PARRY", 3, 0, "Right spot: no damage, and you hit back. Wrong: it hurts more.", "me"], ["D", "DODGE", 13, 0, "Get out of the way: left, right or back.", "dir"]]
+          .map(function (a) { return { k: a[0], name: a[1], cost: a[2], dmg: a[3], hint: a[4], on: a[5] }; }),
+        locs: [{ n: "HIGH LEFT", s: 0, low: false }, { n: "HIGH RIGHT", s: 1, low: false }, { n: "LOW LEFT", s: 0, low: true }, { n: "LOW RIGHT", s: 1, low: true }],
+        dirs: [{ n: "LEFT", h: "Avoids hits on your RIGHT side, and every SPELL / THROW." }, { n: "RIGHT", h: "Avoids hits on your LEFT side, and every SPELL / THROW." }, { n: "BACK", h: "Avoids every LIGHT, and a HEAVY at your legs." }] };
+      for (var k in extra) P[k] = extra[k];
+      return { t: "screen", id: id, title: "Against Bianca", bg: "royal", text: "", info: info([]), rl: 5, note: "You have 45 seconds.", pl: P, buttons: [{ id: "p_------", label: "JUST GUARD", no_auto: true }] };
+    }
+    S["Royal: plan"] = royal("ma_plan_1_0", { hand: [{ n: "FEINT", t: "Once both plans are locked you learn their first action, but not where. Then you may change one of yours.", why: "" },
+      { n: "GRUDGE", t: "If they hurt you in an earlier duel, your LIGHT and HEAVY do 2 more.", why: "They have never hurt you." }, { n: "SMOKE BOMB", t: "No attack lands in the first two actions, theirs or yours.", why: "" }] });
+    S["Royal: feint"] = royal("ma_feint_1_0", { fix: "L0H3B2", see: "Bianca opens with HEAVY. You can't tell where.\n\nChange ONE of your actions, or keep your plan." });
+    S["Royal: boots"] = royal("ma_plan_1_1", { ex: 1, once: true, last: "Bianca plays TWO LEFT BOOTS. In the second three actions they can't use the same action twice.\n\nFIRST THREE\n1. You: LIGHT high left  -  Bianca: BLOCK high left\n    Bianca BLOCKS your LIGHT." });
 
     var bar = document.createElement("div");
     bar.id = "demo";
