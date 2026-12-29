@@ -360,6 +360,9 @@
   #view-screen.court #s-card { order: 3; } #view-screen.court #s-note { order: 4; }
   #view-screen.court.optional #s-text { order: 2; }
   #view-screen.court .list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #view-screen.court.votes .list { grid-template-columns: 1fr; }
+  .pl-decree { font-size: 14px; font-weight: 600; line-height: 1.35; color: #f0cd84; background: rgba(150, 34, 26, 0.28); border: 1px solid rgba(214, 66, 48, 0.55); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+  .card .pl-decree { margin: 0; }
   #view-screen.court .list .btn { margin: 0; padding: 11px 12px; font-size: 18px; min-width: 0; }
   #view-screen.court .list .btn small { font-size: 13px; }
   #view-screen.court .list .btn.wide { grid-column: 1 / -1; }
@@ -1458,6 +1461,7 @@
       else if (/^BOUNTY ON YOUR HEAD/.test(line)) {
         var bc = el("div", "chips"); bc.appendChild(chip(line, "bad")); row.appendChild(bc);
       }
+      else if ((m = /^DECREE - (.*)$/.exec(line))) row.appendChild(el("div", "pl-decree", "DECREE: " + m[1]));
       else if ((m = /^Camp stash:\s*(.*)$/.exec(line))) {
         var sc = el("div", "chips");
         sc.appendChild(el("span", "lbl stash-lbl", "Camp"));
@@ -1677,6 +1681,9 @@
       return;
     }
 
+    if (P.decree && !aiming) box.appendChild(el("div", "pl-decree", "DECREE: " + P.decree));
+    // NO SHIELDS: no BLOCK, except with THE KING'S SEAL
+    var banned = function (k) { return P.ban === k && !(P.seal >= 0 && plan.card === P.seal); };
     if (P.see && !aiming) box.appendChild(el("div", "pl-see", P.see));
     if (P.last && !plan.acts.length && !plan.pick) box.appendChild(el("div", "pl-last", P.last));
 
@@ -1691,6 +1698,7 @@
         b.appendChild(el("span", "", (a.on === "dir" ? P.dirs : P.locs)[+c.charAt(1)].n));
         b.appendChild(el("small", "", tired ? "too tired: fails" : left + " left"));
         if (tired) b.classList.add("bad");
+        if (banned(a.k)) { b.classList.add("bad"); b.lastChild.textContent = "forbidden: a PARRY"; }
       } else { b.appendChild(el("b", "", String(i + 1))); b.appendChild(el("small", "", i === at ? "choose below" : "empty")); }
       b.setAttribute("aria-label", "Action " + (i + 1) + (c ? ", change it" : ""));
       b.onclick = function () { if (i > next) return; plan.at = i; plan.pick = ""; again(); };
@@ -1713,6 +1721,7 @@
         b.appendChild(el("small", "", a.cost + " stamina"));
         // TWO LEFT BOOTS: not the same action twice
         if (P.once && plan.acts.some(function (c, j) { return c && j !== at && c.charAt(0) === a.k; })) { b.disabled = true; b.lastChild.textContent = "two left boots"; }
+        if (banned(a.k)) { b.disabled = true; b.lastChild.textContent = "forbidden"; }
         b.onclick = function () { plan.pick = a.k; buzz(10); again(); };
         g.appendChild(b);
       });
@@ -1993,7 +2002,8 @@
     // s.opt: buttons nobody has to press (market, cheers): no "your turn", and the story stays open
     var choosing = !s.locked && !s.opt && (s.buttons || []).some(function (b) { return !b.disabled; });
     $("view-screen").classList.toggle("choosing", choosing);
-    var court = /^ma_(gift|bet|amount|cheer|shop)_/.test(s.id || "");
+    var court = /^ma_(gift|bet|amount|cheer|shop|vote)_/.test(s.id || "");
+    $("view-screen").classList.toggle("votes", /^ma_vote_/.test(s.id || ""));
     $("view-screen").classList.toggle("court", court);
     $("view-screen").classList.toggle("optional", court && !!s.opt);
 
@@ -2188,6 +2198,11 @@
     S["Royal: cheer"] = rt("ma_cheer_1_0", "BIANCA against JEFFREY", "Watch the host's screen.\n\nYour bet: 10 gold on BIANCA.\n\nYou can cheer once a round. The crowd's favourite gets 5 HP.", [["c_0", "CHEER FOR BIANCA", ""], ["c_1", "CHEER FOR JEFFREY", ""]], { opt: true });
     S["Royal: standings"] = rt("ma_shop_1table_0", "Still standing", "YOUR GOLD: 35\n+15 gold for winning\n+20 gold from your bet of 10 on BIANCA\n\nYOU DRAW A TRICK CARD\nTRIP WIRE: Their first DODGE fails.\n\nAFTER ROUND 1\n\nDREW against SAM: DREW WINS, 31 damage to 22.\n\nBIANCA against JEFFREY: BIANCA WINS, 28 damage to 19.\n\nBETS: DREW +10.\n\n4 fighters are still standing.",
       [["buy", "BUY A TRICK CARD: 20 GOLD", "You don't know which one you get"], ["head", "PUT A BOUNTY ON SOMEBODY", "Once a game. Whoever beats them next gets it. Nobody learns it was you"]], { opt: true, info: ["HP: 112 / 150", "Gold: 35", "BOUNTY ON YOUR HEAD: 15 gold"].concat(players) });
+
+    S["Royal: decree"] = rt("ma_vote_decree_2", "CHOOSE THE NEXT DECREE", "You have the least HP, so the King lets you choose. Nobody is told that it was you.",
+      [["shields", "NO SHIELDS", "BLOCK is forbidden. PARRY and DODGE cost half."], ["double", "DOUBLE STAKES", "Winning a duel pays double, and a winning bet pays three times."], ["straw", "THE SHORT STRAW", "Whoever has the most HP does 2 less damage with every hit."]], { note: "You have 25 seconds." });
+    S["Royal: no shields"] = royal("ma_plan_2_0", { decree: "NO SHIELDS: BLOCK is forbidden. PARRY and DODGE cost half.", ban: "B", seal: 1, hand: [{ n: "SMOKE BOMB", t: "No attack lands in the first two actions, theirs or yours.", why: "" },
+      { n: "THE KING'S SEAL", t: "The royal decree can't hurt you this round, and the crown pays you 10 gold. Works even when cards are forbidden.", why: "" }] });
 
     var bar = document.createElement("div");
     bar.id = "demo";
