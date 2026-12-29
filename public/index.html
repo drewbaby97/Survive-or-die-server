@@ -1461,7 +1461,7 @@
       else if (/^BOUNTY ON YOUR HEAD/.test(line)) {
         var bc = el("div", "chips"); bc.appendChild(chip(line, "bad")); row.appendChild(bc);
       }
-      else if (/^SWORN TO /.test(line)) { var sw = el("div", "chips"); sw.appendChild(chip(line, "gold")); row.appendChild(sw); }
+      else if (/^(SWORN TO|YOUR KING) ?/.test(line)) { var sw = el("div", "chips"); sw.appendChild(chip(line, "gold")); row.appendChild(sw); }
       else if (line === "OATHBREAKER") { var ob = el("div", "chips"); ob.appendChild(chip(line, "bad")); row.appendChild(ob); }
       else if ((m = /^DECREE - (.*)$/.exec(line))) row.appendChild(el("div", "pl-decree", "DECREE: " + m[1]));
       else if ((m = /^Camp stash:\s*(.*)$/.exec(line))) {
@@ -1801,7 +1801,7 @@
       var holder = el("div", (g === "act" || g === "duel") ? "grid" : "list");
       if (gi > 0 && !title) holder.style.marginTop = "10px";
       groups[g].forEach(function (x) { holder.appendChild(makeButton(x.b, x.k, s)); });
-      if (/^ma_/.test(s.id || "")) groups[g].forEach(function (x, i) { if (x.b.id === "no" || x.b.id === "back" || x.b.id === "ally" || x.b.id === "pb") holder.children[i].classList.add("wide"); });
+      if (/^ma_/.test(s.id || "")) groups[g].forEach(function (x, i) { if (x.b.id === "no" || x.b.id === "back" || x.b.id === "ally" || x.b.id === "king" || x.b.id === "pb") holder.children[i].classList.add("wide"); });
       // An odd tile out stretches across the row
       if (g === "act" && groups[g].length % 2 === 1) holder.lastChild.classList.add("wide");
       box.appendChild(holder);
@@ -2012,7 +2012,7 @@
     // s.opt: buttons nobody has to press (market, cheers): no "your turn", and the story stays open
     var choosing = !s.locked && !s.opt && (s.buttons || []).some(function (b) { return !b.disabled; });
     $("view-screen").classList.toggle("choosing", choosing);
-    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath)_/.test(s.id || "");
+    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath|king)_/.test(s.id || "");
     $("view-screen").classList.toggle("votes", /^ma_vote_/.test(s.id || ""));
     $("view-screen").classList.toggle("court", court);
     $("view-screen").classList.toggle("optional", court && !!s.opt);
@@ -2219,6 +2219,11 @@
     S["Royal: ally"] = rt("ma_shop_3call_1", "YOUR PACT WITH BIANCA", "Nobody else knows. One gift a round. You have 35 gold.",
       [["pc", "SEND A TRICK CARD", "Choose which one"], ["pg_10", "SEND 10 GOLD", "You have 35"], ["pg_20", "SEND 20 GOLD", "You have 35"], ["pb", "BETRAY BIANCA", "When the duels begin: 2 of their cards, 15 gold, first hit on them +8. Everybody will know"], ["back", "< BACK", ""]], { opt: true, info: ["HP: 112 / 150", "Gold: 35", "SWORN TO BIANCA"].concat(players) });
     S["Royal: pull"] = royal("ma_plan_3_0", { pull: "You are sworn to BIANCA. If you both pull your punches, nobody is hurt and you get 5 gold each. If only you do, they hit you for 15 and the pact is over.", hand: [] });
+
+    S["Royal: council"] = rt("ma_shop_5call_0", "Round 5", "A WHISPER, only for you:\nBIANCA and SAM are SWORN to each other.\nIt is true. What you tell the others is up to you.\n\nROUND 5\n\nBIANCA  against  JEFFREY\n\nSAM is the HERALD: no duel, 10 gold, bigger bets, and a trick card to give away.",
+      [["king", "YOUR KING: BIANCA", "You can change your mind once"], ["head", "PUT A BOUNTY ON SOMEBODY", "Once a game. Whoever beats them next gets it. Nobody learns it was you"]], { opt: true, info: ["HP: 0 / 150", "Gold: 35", "YOUR KING: BIANCA"].concat(players) });
+    S["Royal: king"] = rt("ma_king_4_-1", "NAME THE NEXT KING", "Who should be crowned? If you are right, you are named beside them as the KINGMAKER. Nobody is told before the end. You can change your mind once.",
+      [["v_1", "BIANCA", "100 HP, LANCE 2 + FIRE"], ["v_2", "JEFFREY", "28 HP, WAND + WIND"], ["no", "NOT NOW", "ask me next round"]]);
 
     var bar = document.createElement("div");
     bar.id = "demo";
