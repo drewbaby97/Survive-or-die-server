@@ -310,6 +310,39 @@
   .route { --c: var(--amber); display: flex; align-items: center; gap: 12px; }
   .route .arrow { flex: none; font-family: var(--head); font-size: 28px; color: var(--c, var(--amber)); line-height: 1; }
   .stash-lbl { align-self: center; margin-right: 2px; }
+  /* ---------- the planner (s.pl): three actions, and where ---------- */
+  .pl-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .pl-f { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; min-width: 0; }
+  .pl-f b { display: block; font-family: var(--head); font-size: 21px; letter-spacing: 0.04em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl-f .m { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-top: 7px; }
+  .pl-f .t { height: 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.13); overflow: hidden; margin-top: 3px; }
+  .pl-f .t i { display: block; height: 100%; }
+  .pl-f .w { font-size: 12.5px; color: #ffab98; margin-top: 6px; line-height: 1.3; }
+  .pl-last { white-space: pre-line; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; margin-bottom: 12px; font-size: 14.5px; line-height: 1.45; max-height: 21vh; overflow-y: auto; }
+  .pl-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .pl-slot { font: inherit; color: var(--text); text-align: center; background: var(--panel); border: 2px dashed var(--line); border-radius: 12px; padding: 8px 4px; min-height: 74px; min-width: 0; }
+  .pl-slot b { display: block; font-family: var(--head); font-size: 20px; letter-spacing: 0.03em; line-height: 1.05; }
+  .pl-slot span { display: block; font-size: 12.5px; font-weight: 600; margin-top: 3px; }
+  .pl-slot small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .pl-slot.now { border-color: var(--amber); }
+  .pl-slot.has { border-style: solid; background: var(--panel-2); }
+  .pl-slot.bad { border-color: var(--blood); }
+  .pl-slot.bad small { color: #ff9d8c; }
+  .pl-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pl-act { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 12px; padding: 10px 4px; min-height: 86px; min-width: 0; }
+  .pl-act b { display: block; font-family: var(--head); font-size: 23px; letter-spacing: 0.03em; line-height: 1; }
+  .pl-act span { display: block; font-size: 13px; font-weight: 700; margin-top: 5px; }
+  .pl-act small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .pl-ask { font-family: var(--head); font-size: 25px; letter-spacing: 0.04em; margin: 2px 0 2px; text-align: center; }
+  .pl-hint { font-size: 14px; color: var(--muted); text-align: center; margin-bottom: 10px; line-height: 1.35; }
+  .pl-body { position: relative; width: min(100%, 300px, 42vh); aspect-ratio: 10 / 11; margin: 0 auto; }
+  .pl-body svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .pl-z { position: absolute; width: 49%; font: inherit; font-weight: 800; font-size: 15px; color: #fff; text-shadow: 0 1px 4px #000, 0 0 8px #000; background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 14px; }
+  .pl-z small { display: block; color: #ffb4a4; font-size: 12px; }
+  .pl-z.s1 { background: rgba(216, 50, 42, 0.25); } .pl-z.s2 { background: rgba(216, 50, 42, 0.42); } .pl-z.s3 { background: rgba(216, 50, 42, 0.62); }
+  .pl-z:active, .pl-act:active, .pl-slot:active { filter: brightness(1.4); }
+  .pl-go { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+
   .btn.primary {
     background: var(--blood); border-color: var(--blood); color: #fff;
     text-align: center; font-family: var(--head); font-weight: 400; font-size: 26px; letter-spacing: 0.1em;
@@ -1255,7 +1288,7 @@
     box.innerHTML = "";
     if (!roster || !roster.length) { box.classList.add("hidden"); return; }
     roster.forEach(function (p) {
-      var hp = Math.max(0, Math.min(100, p.hp | 0));
+      var max = p.m || 100, hp = Math.max(0, Math.min(max, p.hp | 0));
       var d = document.createElement("div");
       d.className = "mate" + (p.a ? "" : " dead") + (p.n === me.name ? " me" : "");
       d.setAttribute("data-n", p.n);
@@ -1263,8 +1296,8 @@
       var h = document.createElement("div"); h.className = "h"; h.textContent = p.a ? hp + " HP" : "DEAD";
       var bar = document.createElement("div"); bar.className = "bar";
       var fill = document.createElement("i");
-      fill.style.width = (p.a ? hp : 0) + "%";
-      fill.style.background = hpColor(hp);
+      fill.style.width = (p.a ? hp / max * 100 : 0) + "%";
+      fill.style.background = hpColor(hp / max * 100);
       bar.appendChild(fill);
       d.appendChild(n); d.appendChild(h); d.appendChild(bar);
       box.appendChild(d);
@@ -1519,13 +1552,136 @@
     if (b) press(b, currentScreen, {});
   });
 
+  // ---------- the planner (s.pl from the host): three actions in a row, each with its place ----------
+  // Answers with one press: "p_" + two letters an action ("p_L0B3D2"), "--" = left empty (the host makes it a BLOCK)
+  var plan = { id: "", acts: [], pick: "", at: -1 };
+  var PLC = { L: "--run", H: "--fight", S: "--item", B: "--hide", P: "--help", D: "--search" };
+  var STAGE = ["", "weakened", "injured", "disabled"];
+
+  function plSend(s) {
+    var c = "";
+    for (var i = 0; i < 3; i++) c += plan.acts[i] || "--";
+    press({ id: "p_" + c, label: "Your plan" }, s, {});
+  }
+
+  function plMeter(box, label, v, max, col) {
+    var m = el("div", "m"); m.appendChild(el("span", "", label)); m.appendChild(el("span", "", String(Math.max(0, v)))); box.appendChild(m);
+    var t = el("div", "t"), i = el("i"); i.style.width = Math.max(0, Math.min(100, v / max * 100)) + "%"; i.style.background = col; t.appendChild(i); box.appendChild(t);
+  }
+
+  function plKnight(front, col) {
+    var f = front ? '<path d="M92 26h16M100 26v12" stroke="#000" stroke-width="4"/>' : '<path d="M100 50v72" stroke="rgba(0,0,0,.45)" stroke-width="3"/>';
+    return '<svg viewBox="0 0 200 220" aria-hidden="true"><g fill="#9498a2" stroke="#3b3d46" stroke-width="3">' +
+      '<rect x="78" y="118" width="19" height="88" rx="6"/><rect x="103" y="118" width="19" height="88" rx="6"/>' +
+      '<rect x="52" y="52" width="16" height="62" rx="7"/><rect x="132" y="52" width="16" height="62" rx="7"/>' +
+      '<circle cx="64" cy="52" r="12"/><circle cx="136" cy="52" r="12"/>' +
+      '<rect x="72" y="44" width="56" height="84" rx="8" fill="' + col + '"/><rect x="72" y="104" width="56" height="7" fill="#3b3d46"/>' +
+      '<circle cx="100" cy="26" r="15"/></g>' + f + '</svg>';
+  }
+
+  function renderPlanner(s, box) {
+    var P = s.pl, by = {};
+    if (plan.id !== s.id) plan = { id: s.id, acts: [], pick: "", at: -1 };
+    P.acts.forEach(function (a) { by[a.k] = a; });
+    box.innerHTML = "";
+    var again = function () { renderPlanner(s, box); };
+    var next = 0; while (next < 3 && plan.acts[next]) next++;
+    var at = plan.at >= 0 ? plan.at : next;
+
+    var vs = el("div", "pl-vs");
+    [P.me, P.op].forEach(function (f, i) {
+      var c = el("div", "pl-f");
+      c.appendChild(el("b", "", i ? f.name : "You"));
+      plMeter(c, "HP", f.hp, P.hpm, hpColor(f.hp / P.hpm * 100));
+      plMeter(c, "Stamina", f.st, P.stm, "var(--hide)");
+      var w = f.inj.map(function (x, j) { return x ? P.locs[j].n.toLowerCase() + " " + STAGE[x] : ""; }).filter(Boolean).join(", ");
+      if (w) c.appendChild(el("div", "w", w));
+      vs.appendChild(c);
+    });
+    // while aiming, the body needs the room
+    var aiming = at < 3 && !!plan.pick;
+    if (!aiming) box.appendChild(vs);
+    $("s-title").classList.toggle("hidden", aiming);
+    $("s-turn").classList.toggle("hidden", aiming);
+
+    if (P.last && !plan.acts.length && !plan.pick) box.appendChild(el("div", "pl-last", P.last));
+
+    // the three places, with the stamina left after each
+    var slots = el("div", "pl-slots"), left = P.me.st;
+    for (var i = 0; i < 3; i++) (function (i) {
+      var c = plan.acts[i], b = el("button", "pl-slot" + (c ? " has" : "") + (i === at && at < 3 ? " now" : "")); b.type = "button";
+      if (c) {
+        var a = by[c.charAt(0)], tired = left < a.cost;
+        if (!tired) left -= a.cost;
+        b.appendChild(el("b", "", a.k === "S" ? "SPELL" : a.name));
+        b.appendChild(el("span", "", (a.on === "dir" ? P.dirs : P.locs)[+c.charAt(1)].n));
+        b.appendChild(el("small", "", tired ? "too tired: fails" : left + " left"));
+        if (tired) b.classList.add("bad");
+      } else { b.appendChild(el("b", "", String(i + 1))); b.appendChild(el("small", "", i === at ? "choose below" : "empty")); }
+      b.setAttribute("aria-label", "Action " + (i + 1) + (c ? ", change it" : ""));
+      b.onclick = function () { if (i > next) return; plan.at = i; plan.pick = ""; again(); };
+      slots.appendChild(b);
+    })(i);
+    box.appendChild(slots);
+
+    function put(v) { plan.acts[at] = plan.pick + v; plan.pick = ""; plan.at = -1; buzz(15); again(); }
+
+    if (at < 3 && !plan.pick) {
+      var g = el("div", "pl-acts");
+      P.acts.forEach(function (a) {
+        var b = el("button", "pl-act"); b.type = "button";
+        b.style.setProperty("--c", "var(" + PLC[a.k] + ")");
+        b.appendChild(el("b", "", a.k === "S" ? "SPELL/THROW" : a.name));
+        if (a.k === "S") b.firstChild.style.fontSize = "19px";
+        b.appendChild(el("span", "", a.dmg ? a.dmg + " damage" : (a.k === "P" ? "hit back" : (a.k === "B" ? "guard" : "avoid"))));
+        b.appendChild(el("small", "", a.cost + " stamina"));
+        b.onclick = function () { plan.pick = a.k; buzz(10); again(); };
+        g.appendChild(b);
+      });
+      box.appendChild(g);
+    }
+    else if (at < 3) {
+      var a = by[plan.pick], op = a.on === "op";
+      box.appendChild(el("div", "pl-ask", op ? "Where do you strike " + P.op.name + "?" : (a.on === "me" ? "Which spot do you guard?" : "Which way?")));
+      box.appendChild(el("div", "pl-hint", a.hint));
+      if (a.on === "dir") {
+        var li = el("div", "list");
+        P.dirs.forEach(function (d, j) {
+          var b = el("button", "btn", "DODGE " + d.n); b.type = "button"; b.appendChild(el("small", null, d.h));
+          b.onclick = function () { put(j); }; li.appendChild(b);
+        });
+        box.appendChild(li);
+      } else {
+        // they face you, so THEIR left is on your right; your own body is seen from behind
+        var bd = el("div", "pl-body"); bd.innerHTML = plKnight(op, op ? "#a8482f" : "#2f6ea8");
+        P.locs.forEach(function (l, j) {
+          var st = (op ? P.op : P.me).inj[j], right = op ? l.s === 0 : l.s === 1;
+          var b = el("button", "pl-z s" + st, l.n); b.type = "button";
+          if (st) b.appendChild(el("small", "", STAGE[st]));
+          b.style[right ? "right" : "left"] = 0; b.style.top = l.low ? "54%" : "16%"; b.style.height = l.low ? "46%" : "36%";
+          b.onclick = function () { put(j); }; bd.appendChild(b);
+        });
+        box.appendChild(bd);
+      }
+      var u = el("button", "btn", "< ANOTHER ACTION"); u.type = "button"; u.style.marginTop = "10px";
+      u.onclick = function () { plan.pick = ""; again(); }; box.appendChild(u);
+    }
+
+    if (next === 3 && !plan.pick) {
+      var go = el("div", "pl-go"), k = el("button", "btn primary", "LOCK IT IN"); k.type = "button";
+      k.appendChild(el("small", null, "Tap an action above to change it")); k.lastChild.style.color = "#ffe1da";
+      k.onclick = function () { plSend(s); }; go.appendChild(k); box.appendChild(go);
+    }
+  }
+
   var btnKey = "";
   function renderButtons(s) {
     var box = $("s-buttons");
     // the same buttons as before (only somebody's HP changed): leave them alone, or a tap gets lost
-    var key = JSON.stringify([s.id, s.buttons]);
+    var key = JSON.stringify([s.id, s.buttons, s.pl]);
     if (key === btnKey && box.firstChild) return;
     btnKey = key;
+    if (s.pl) { renderPlanner(s, box); return; }
     box.innerHTML = "";
     var groups = {}, order = [];
     (s.buttons || []).forEach(function (b) {
@@ -1566,7 +1722,11 @@
       fill.style.width = (left / timerLen * 100) + "%";
       fill.classList.toggle("low", left <= 10);
       $("s-note").textContent = Math.ceil(left) + " seconds left";
-      if (left <= 0) clearInterval(timerTick);
+      if (left <= 0) {
+        clearInterval(timerTick);
+        // the planner: what is planned so far goes to the host
+        if (s.pl && currentScreen && currentScreen.id === s.id && !currentScreen.locked) plSend(s);
+      }
     }
     tick();
     timerTick = setInterval(tick, 500);
@@ -1726,6 +1886,7 @@
     var same = s.id === lastScreenId && (s.title || "") === lastTitle;
     lastTitle = s.title || "";
     $("s-title").textContent = s.title || "";
+    if (!s.pl) $("s-title").classList.remove("hidden");
     $("s-text").textContent = s.text || "";
     renderJournal(s);
     $("s-text").scrollTop = 0;
@@ -1736,7 +1897,9 @@
     var info = (s.info || []).slice();
     var rl = s.rl | 0;
     if (rl > 0 && roster && roster.length) info = info.slice(0, Math.max(0, info.length - rl));
+    if (s.pl) info = [];     // the planner shows HP itself
     renderCard(info);
+    $("s-text").classList.toggle("hidden", !!s.pl);
     var stung = quiet ? false : statSound(info);
 
     var lockedBox = $("s-locked");
@@ -1753,7 +1916,7 @@
     TV.choosing(choosing);
 
     var fresh = choosing && (s.id !== lastScreenId || !hadButtons);
-    $("s-turn").classList.toggle("hidden", !choosing);
+    $("s-turn").classList.toggle("hidden", !choosing || (!!s.pl && plan.id === s.id && !!plan.pick));
     if (fresh && !quiet) {
       buzz([120, 60, 120]);
       sfx(/zombie|hunt|the dead/i.test(s.title || "") ? "ui_zombie_turn" : "ui_your_turn", stung ? 700 : 0);
@@ -1762,6 +1925,7 @@
     hadButtons = choosing;
 
     if (s.locked) {
+      $("s-title").classList.remove("hidden");
       $("s-buttons").innerHTML = ""; btnKey = "";
       lockedBox.innerHTML = "";
       var c = el("div", "check");
