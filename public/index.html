@@ -363,12 +363,15 @@
   #view-screen.court.votes .list { grid-template-columns: 1fr; }
   .pl-decree { font-size: 14px; font-weight: 600; line-height: 1.35; color: #f0cd84; background: rgba(150, 34, 26, 0.28); border: 1px solid rgba(214, 66, 48, 0.55); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
   .card .pl-decree { margin: 0; }
+  .pl-goal { font-size: 14px; line-height: 1.4; } .pl-goal b { display: block; color: #d3c1ff; }
   #view-screen.court .list .btn { margin: 0; padding: 11px 12px; font-size: 18px; min-width: 0; }
   #view-screen.court .list .btn small { font-size: 13px; }
   #view-screen.court .list .btn.wide { grid-column: 1 / -1; }
   body.has-scene #view-screen.court, body.has-scene #view-screen.court.choosing { padding-top: 5vh; }
   body.has-scene #view-screen.court h1 { font-size: 38px; }
   .chip.gold { background: rgba(222, 176, 82, 0.22); border-color: #deb052; color: #f0cd84; font-weight: 800; }
+  .pl-house { border-color: rgba(184, 152, 255, 0.6); border-left-color: #b898ff; background: linear-gradient(100deg, rgba(184, 152, 255, 0.18), var(--panel) 70%); }
+  .pl-house b { color: #d3c1ff; } .pl-house.on { background: rgba(184, 152, 255, 0.3); }
   .pl-go { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
 
   .btn.primary {
@@ -1463,6 +1466,7 @@
       }
       else if (/^(SWORN TO|YOUR KING) ?/.test(line)) { var sw = el("div", "chips"); sw.appendChild(chip(line, "gold")); row.appendChild(sw); }
       else if (line === "OATHBREAKER") { var ob = el("div", "chips"); ob.appendChild(chip(line, "bad")); row.appendChild(ob); }
+      else if ((m = /^GOAL - ([^:]*): (.*)$/.exec(line))) { var gl = el("div", "pl-goal"); gl.appendChild(el("b", "", "Secret goal: " + m[1])); gl.appendChild(document.createTextNode(m[2])); row.appendChild(gl); }
       else if ((m = /^DECREE - (.*)$/.exec(line))) row.appendChild(el("div", "pl-decree", "DECREE: " + m[1]));
       else if ((m = /^Camp stash:\s*(.*)$/.exec(line))) {
         var sc = el("div", "chips");
@@ -1547,6 +1551,8 @@
 
   var GROUP_TITLE = { item: "Your bag", people: "With the others", route: "", craft: "Crafting", secret: "Secret - only you see this", vote: "Exile vote" };
 
+  var HOUSE = { lion: "#ffd054", raven: "#b898ff", stag: "#80da70", wolf: "#d6deea", bear: "#e69654", serpent: "#50dcbc", falcon: "#68b6ff", boar: "#ff7676" };
+
   function makeButton(b, k, s) {
     var btn = document.createElement("button");
     btn.disabled = !!b.disabled;
@@ -1574,6 +1580,10 @@
       btn.textContent = b.label;
       if (b.sub) btn.appendChild(el("small", null, b.sub));
     }
+
+    // a house in its own colour
+    var hc = /^ma_house/.test(s.id || "") && HOUSE[b.id];
+    if (hc) { btn.style.borderLeft = "7px solid " + hc; btn.style.setProperty("color", hc); if (btn.querySelector("small")) btn.querySelector("small").style.color = "#ddd6c8"; }
 
     btn.onclick = function () { press(b, s, btn); };
     return btn;
@@ -1613,7 +1623,7 @@
   // ---------- the planner (s.pl from the host): three actions in a row, each with its place ----------
   // Answers with one press: "p_" + two letters an action ("p_L0B3D2"), "--" = left empty (the host makes it a BLOCK),
   // then the trick card, by its place in the hand (P.hand). A FEINT (P.fix = the locked plan): one action may change
-  var plan = { id: "", acts: [], pick: "", at: -1, card: -1, deck: false };
+  var plan = { id: "", acts: [], pick: "", at: -1, card: -1, deck: false, house: false };
   var PLC = { L: "--run", H: "--fight", S: "--item", B: "--hide", P: "--help", D: "--search" };
   var STAGE = ["", "weakened", "injured", "disabled"];
 
@@ -1621,6 +1631,7 @@
     var c = "";
     for (var i = 0; i < 3; i++) c += plan.acts[i] || "--";
     if (s.pl.hand && plan.card >= 0) c += plan.card;
+    if (s.pl.house && plan.house) c += "h";      // with the move of their house
     press({ id: "p_" + c, label: "Your plan" }, s, {});
   }
 
@@ -1642,7 +1653,7 @@
   function renderPlanner(s, box) {
     var P = s.pl, by = {};
     var fix = P.fix ? P.fix.match(/../g) : null;
-    if (plan.id !== s.id) plan = { id: s.id, acts: fix ? fix.slice() : [], pick: "", at: -1, card: -1, deck: false };
+    if (plan.id !== s.id) plan = { id: s.id, acts: fix ? fix.slice() : [], pick: "", at: -1, card: -1, deck: false, house: false };
     P.acts.forEach(function (a) { by[a.k] = a; });
     box.innerHTML = "";
     var again = function () { renderPlanner(s, box); };
@@ -1762,6 +1773,15 @@
       }
       var u = el("button", "btn", "< ANOTHER ACTION"); u.type = "button"; u.style.marginTop = "10px";
       u.onclick = function () { plan.pick = ""; again(); }; box.appendChild(u);
+    }
+
+    // the move of their house, once a game (FORESIGHT is used at once: the plan waits for the opponent)
+    if (P.house && !plan.pick && !(P.house.now && plan.acts.length)) {
+      var hb = el("button", "pl-card pl-house" + (plan.house ? " on" : "")); hb.type = "button";
+      hb.appendChild(el("b", "", (plan.house ? "\u2713 " : "HOUSE MOVE: ") + P.house.n)); hb.appendChild(el("span", "", P.house.t));
+      hb.appendChild(el("span", "", P.house.now ? "Tap to use it now. Once a game." : (plan.house ? "You use it in this duel. Tap to keep it." : "Once a game. Tap to use it in this duel.")));
+      hb.onclick = function () { if (P.house.now) press({ id: "fore", label: P.house.n }, s, hb); else { plan.house = !plan.house; buzz(15); again(); } };
+      box.appendChild(hb);
     }
 
     if (P.hand && P.hand.length && !plan.pick) {
@@ -2224,6 +2244,11 @@
       [["king", "YOUR KING: BIANCA", "You can change your mind once"], ["head", "PUT A BOUNTY ON SOMEBODY", "Once a game. Whoever beats them next gets it. Nobody learns it was you"]], { opt: true, info: ["HP: 0 / 150", "Gold: 35", "YOUR KING: BIANCA"].concat(players) });
     S["Royal: king"] = rt("ma_king_4_-1", "NAME THE NEXT KING", "Who should be crowned? If you are right, you are named beside them as the KINGMAKER. Nobody is told before the end. You can change your mind once.",
       [["v_1", "BIANCA", "100 HP, LANCE 2 + FIRE"], ["v_2", "JEFFREY", "28 HP, WAND + WIND"], ["no", "NOT NOW", "ask me next round"]]);
+
+    S["Royal: house"] = rt("ma_house_0", "CHOOSE YOUR HOUSE", "Every house has ONE move, and you can use it ONCE in the whole tournament. One player for each house.",
+      [["lion", "LION", "ROAR: Your opponent can't play a trick card in this duel, and starts it with 35 stamina less."], ["raven", "RAVEN", "FORESIGHT: Wait until your opponent has locked in. Then see their trick cards, and one spot they strike or guard, before you plan."], ["bear", "BEAR", "HIBERNATE: Get 15 HP back before the first blow."], ["boar", "BOAR", "GORE: Your first HEAVY in this duel can't be blocked, parried, dodged or interrupted, and does 6 more."]], { info: ["HP: 150 / 150", "Gold: 20", "GOAL - THE GAMBLER: Win 3 bets. (0 of 3)"].concat(players), note: "You have 90 seconds." });
+    S["Royal: house move"] = royal("ma_plan_1_0", { house: { n: "GORE", t: "Your first HEAVY in this duel can't be blocked, parried, dodged or interrupted, and does 6 more.", now: false }, hand: [{ n: "IRON WILL", t: "You can't drop below 1 HP in this duel.", why: "" }] });
+    S["Royal: foresight"] = royal("ma_plan_1_0f", { see: "FORESIGHT\nBianca holds: SMOKE BOMB, IRON WILL.\n\nOne of their three actions is about HIGH LEFT: they strike you there, or guard themselves there.", hand: [] });
 
     var bar = document.createElement("div");
     bar.id = "demo";
