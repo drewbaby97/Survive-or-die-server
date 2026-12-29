@@ -310,10 +310,15 @@
   .route { --c: var(--amber); display: flex; align-items: center; gap: 12px; }
   .route .arrow { flex: none; font-family: var(--head); font-size: 28px; color: var(--c, var(--amber)); line-height: 1; }
   .stash-lbl { align-self: center; margin-right: 2px; }
+  .gone { background: var(--panel-2); border: 1px solid var(--amber); border-radius: 14px; padding: 14px 16px; margin: 0 0 16px; }
+  .gone b { display: block; font-size: 17px; }
+  .gone span { display: block; font-size: 14.5px; color: var(--muted); margin: 5px 0 12px; line-height: 1.4; }
+
   /* ---------- the planner (s.pl): three actions, and where ---------- */
   .pl-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .pl-f { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; min-width: 0; }
   .pl-f b { display: block; font-family: var(--head); font-size: 21px; letter-spacing: 0.04em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl-f .g { font-size: 12.5px; font-weight: 600; color: var(--amber); margin-top: 4px; line-height: 1.25; }
   .pl-f .m { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-top: 7px; }
   .pl-f .t { height: 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.13); overflow: hidden; margin-top: 3px; }
   .pl-f .t i { display: block; height: 100%; }
@@ -513,6 +518,13 @@
       <div id="tvmsg">Connecting to the host's screen…</div>
       <button id="tvsnd" class="hidden" type="button"></button>
       <div id="tvturn">YOUR TURN - TURN YOUR PHONE UPRIGHT</div>
+    </div>
+
+    <!-- the host's game is closed or lost its connection: a way out -->
+    <div id="gone" class="gone hidden">
+      <b>The host's game isn't connected.</b>
+      <span>If it comes back, this goes on by itself. If the host started a new room, join that one.</span>
+      <button id="gone-btn" class="btn primary" type="button">ENTER A NEW ROOM CODE</button>
     </div>
 
     <!-- JOIN -->
@@ -747,7 +759,18 @@
     };
   }
 
+  function hostGone(on) { $("gone").classList.toggle("hidden", !on); }
+
+  // Leave a room whose host is gone: a fresh connection, and the code field empty
+  $("gone-btn").onclick = function () {
+    if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; }
+    backToJoin("");
+    $("code").value = "";
+    $("code").focus();
+  };
+
   function backToJoin(err) {
+    hostGone(false);
     wantJoin = false;
     currentScreen = null;
     Voice.stop();
@@ -766,6 +789,7 @@
   function handle(msg) {
     switch (msg.t) {
       case "joined":
+        hostGone(false);
         me.pid = msg.pid; me.name = msg.name; me.code = msg.code;
         save("sod_pid", me.pid); save("sod_name", me.name); save("sod_code", me.code);
         setStatus(true, me.name + " · " + me.code);
@@ -781,9 +805,10 @@
         TV.handle(msg); break;
       case "error":  backToJoin(msg.text || "Something went wrong."); break;
       case "kicked": backToJoin("The host removed you from the game."); break;
-      case "host_gone": toast("The host lost connection. Waiting for them to come back…"); break;
-      case "host_back": toast("The host is back."); break;
+      case "host_gone": hostGone(true); toast("The host lost connection. Waiting for them to come back…"); break;
+      case "host_back": hostGone(false); toast("The host is back."); break;
       case "screen":
+        hostGone(false);
         currentScreen = msg;
         renderScreen(msg);
         break;
@@ -1592,6 +1617,7 @@
     [P.me, P.op].forEach(function (f, i) {
       var c = el("div", "pl-f");
       c.appendChild(el("b", "", i ? f.name : "You"));
+      if (f.tag) c.appendChild(el("div", "g", f.tag));
       plMeter(c, "HP", f.hp, P.hpm, hpColor(f.hp / P.hpm * 100));
       plMeter(c, "Stamina", f.st, P.stm, "var(--hide)");
       var w = f.inj.map(function (x, j) { return x ? P.locs[j].n.toLowerCase() + " " + STAGE[x] : ""; }).filter(Boolean).join(", ");
@@ -1613,7 +1639,7 @@
       if (c) {
         var a = by[c.charAt(0)], tired = left < a.cost;
         if (!tired) left -= a.cost;
-        b.appendChild(el("b", "", a.k === "S" ? "SPELL" : a.name));
+        b.appendChild(el("b", "", a.k === "S" ? (/KNIVES/.test(a.name) ? "KNIVES" : "SPELL") : a.name));
         b.appendChild(el("span", "", (a.on === "dir" ? P.dirs : P.locs)[+c.charAt(1)].n));
         b.appendChild(el("small", "", tired ? "too tired: fails" : left + " left"));
         if (tired) b.classList.add("bad");
@@ -1631,8 +1657,9 @@
       P.acts.forEach(function (a) {
         var b = el("button", "pl-act"); b.type = "button";
         b.style.setProperty("--c", "var(" + PLC[a.k] + ")");
-        b.appendChild(el("b", "", a.k === "S" ? "SPELL/THROW" : a.name));
-        if (a.k === "S") b.firstChild.style.fontSize = "19px";
+        var nm = a.name === "SPELL / THROW" ? "SPELL/THROW" : a.name;
+        b.appendChild(el("b", "", nm));
+        if (nm.length > 7) b.firstChild.style.fontSize = nm.length > 12 ? "16px" : "19px";
         b.appendChild(el("span", "", a.dmg ? a.dmg + " damage" : (a.k === "P" ? "hit back" : (a.k === "B" ? "guard" : "avoid"))));
         b.appendChild(el("small", "", a.cost + " stamina"));
         b.onclick = function () { plan.pick = a.k; buzz(10); again(); };
@@ -1973,6 +2000,9 @@
   if (DEMO) { startDemo(); return; }
 
   // Rejoin automatically after a refresh if we were in a game
+  // (not when the link or QR code is for another room)
+  var link = (params.get("code") || "").toUpperCase();
+  if (link && link !== me.code) { me.pid = ""; drop("sod_pid"); }
   if (me.pid && me.code && me.name) {
     wantJoin = true;
     wait("Rejoining " + me.code + "…", "");
