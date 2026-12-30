@@ -499,12 +499,22 @@
   }
   #tvsnd.on { padding: 7px 9px; }
   #tvturn { display: none; }
+  #tvzoom { position: absolute; left: 8px; bottom: 8px; z-index: 2; background: rgba(0, 0, 0, 0.72); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 99px; padding: 5px 9px; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; opacity: 0.8; }
+  /* A duel is being shown (s.tv from the host): the picture grows, stays on top while you scroll, and zooms in on the fight */
+  #tvbox.watch { position: sticky; top: 0; z-index: 12; margin: 0 -16px 14px; border-radius: 0; border-left: 0; border-right: 0; max-height: 62vh; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65); }
+  #tvbox.zoom video { position: absolute; max-width: none; object-fit: fill; }
+  #tvask { margin: 0 0 14px; }
+  body.watching #view-screen { padding-top: 0 !important; }
+  body.watching #s-title { font-size: 30px; }
+  body.watching #s-text { font-size: 19px; }
   /* Phone turned sideways: the host's screen fills it */
   @media (orientation: landscape) and (max-height: 540px) {
     #tvbox.play {
       position: fixed; inset: 0; z-index: 40; margin: 0; border: 0; border-radius: 0;
-      max-height: none; aspect-ratio: auto;
+      max-height: none; aspect-ratio: auto !important;
     }
+    #tvbox.play video { position: static !important; width: 100% !important; height: 100% !important; object-fit: contain !important; }
+    #tvbox.play #tvzoom { display: none; }
     #tvbox.play.small #tvturn {
       display: block; position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2;
       background: var(--blood); color: #fff; font-family: var(--head); font-size: 20px; letter-spacing: 0.08em;
@@ -547,8 +557,10 @@
       <video id="tvv" playsinline autoplay muted></video>
       <div id="tvmsg">Connecting to the host's screen…</div>
       <button id="tvsnd" class="hidden" type="button"></button>
-      <div id="tvturn">YOUR TURN - TURN YOUR PHONE UPRIGHT</div>
+      <button id="tvzoom" class="hidden" type="button"></button>
+      <div id="tvturn">YOUR TURN<span id="tvleft"></span> - TURN YOUR PHONE UPRIGHT</div>
     </div>
+    <button id="tvask" class="btn primary hidden" type="button">WATCH THE FIGHT HERE</button>
 
     <!-- the host's game is closed or lost its connection: a way out -->
     <div id="gone" class="gone hidden">
@@ -764,13 +776,27 @@
   }
 
   // ---------- connection ----------
+  // The edition of this page (the server fills it in). Tabs stay open for days: if the server has a newer
+  // page, load that one, once, and go straight back into the game
+  var PAGE_V = "__PAGE_V__";
+  function tried(v) { try { if (v) sessionStorage.setItem("sod_v", v); return sessionStorage.getItem("sod_v") || ""; } catch (e) { return "x"; } }
+  function joinMsg() { return { t: "join", code: me.code, name: me.name, pid: me.pid || undefined, v: PAGE_V, stay: !!tried() && tried() !== PAGE_V || undefined }; }
+  function newPage(v) {
+    if (tried() === v || tried() === "x") { send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined, v: PAGE_V, stay: true }); return; }
+    tried(v);
+    save("sod_name", me.name); save("sod_code", me.code); save("sod_go", "1");
+    wantJoin = false;
+    wait("Updating…", "Loading the newest version of this page.");
+    location.reload();
+  }
+
   function connect() {
     var proto = location.protocol === "https:" ? "wss://" : "ws://";
     ws = new WebSocket(proto + location.host + "/");
 
     ws.onopen = function () {
       retry = 0;
-      if (wantJoin) send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined });
+      if (wantJoin) send(joinMsg());
     };
     ws.onmessage = function (ev) {
       var msg;
@@ -833,6 +859,7 @@
         Voice.handle(msg); break;
       case "stream_state": case "stream_start": case "stream_sig": case "stream_stop":
         TV.handle(msg); break;
+      case "reload": newPage(msg.v); break;
       case "error":  backToJoin(msg.text || "Something went wrong."); break;
       case "kicked": backToJoin("The host removed you from the game."); break;
       case "host_gone": hostGone(true); toast("The host lost connection. Waiting for them to come back…"); break;
@@ -1203,6 +1230,7 @@
   var TV = (function () {
     var want = load("sod_tv") !== "0";
     var live = false, inGame = false, pc = null, sid = "", cand = [], playing = false, failed = false, tries = 0, small = false;
+    var focus = null, zoom = load("sod_tvzoom") !== "0";
     var v = $("tvv");
     var supported = !!window.RTCPeerConnection;
 
@@ -1219,7 +1247,20 @@
       var show = inGame && live && want && supported;
       box.classList.toggle("hidden", !show);
       box.classList.toggle("play", show && playing);
-      box.classList.toggle("small", small);
+      box.classList.toggle("small", small && !focus);
+      box.classList.toggle("watch", show && !!focus);
+      document.body.classList.toggle("watching", show && playing && !!focus);
+      $("tvask").classList.toggle("hidden", !(inGame && live && supported && focus && !want));
+
+      // zoom in on the part where they fight, if the picture is the game's window (and not something wider or taller)
+      var f = focus, r = v.videoWidth / (v.videoHeight || 1);
+      var can = show && playing && !!f && v.videoWidth > 0 && Math.abs(r / f[4] - 1) < 0.08, z = can && zoom;
+      box.classList.toggle("zoom", z);
+      box.style.aspectRatio = z ? (f[2] * r / f[3]).toFixed(4) : "";
+      v.style.width = z ? 100 / f[2] + "%" : ""; v.style.height = z ? 100 / f[3] + "%" : "";
+      v.style.left = z ? -100 * f[0] / f[2] + "%" : ""; v.style.top = z ? -100 * f[1] / f[3] + "%" : "";
+      $("tvzoom").classList.toggle("hidden", !can);
+      $("tvzoom").textContent = zoom ? "WHOLE SCREEN" : "ZOOM IN";
       $("tvmsg").classList.toggle("hidden", playing);
       $("tvmsg").textContent = failed ? "Can't reach the host's screen from this network. The game still works: watch the host's screen or keep playing here." : "Connecting to the host's screen…";
 
@@ -1302,6 +1343,10 @@
       draw();
     };
 
+    v.addEventListener("resize", function () { draw(); });
+    $("tvzoom").onclick = function () { zoom = !zoom; save("sod_tvzoom", zoom ? "1" : "0"); draw(); };
+    $("tvask").onclick = function () { $("tv").onclick(); };
+
     $("tv").onclick = function () {
       want = !want;
       save("sod_tv", want ? "1" : "0");
@@ -1330,7 +1375,7 @@
       },
       joined: function () { inGame = true; tries = 0; failed = false; ask(false); draw(); },
       dropped: function () { inGame = false; live = false; close(); draw(); },
-      choosing: function (c) { small = !!c; draw(); }
+      choosing: function (c, f) { small = !!c; focus = !c && f && f.length === 5 ? f : null; draw(); }
     };
   })();
 
@@ -1898,7 +1943,7 @@
       var holder = el("div", (g === "act" || g === "duel") ? "grid" : "list");
       if (gi > 0 && !title) holder.style.marginTop = "10px";
       groups[g].forEach(function (x) { holder.appendChild(makeButton(x.b, x.k, s)); });
-      if (/^ma_/.test(s.id || "")) groups[g].forEach(function (x, i) { if (x.b.id === "no" || x.b.id === "back" || x.b.id === "ally" || x.b.id === "king" || x.b.id === "pb") holder.children[i].classList.add("wide"); });
+      if (/^ma_/.test(s.id || "")) groups[g].forEach(function (x, i) { if (x.b.id === "rdy" || x.b.id === "no" || x.b.id === "back" || x.b.id === "ally" || x.b.id === "king" || x.b.id === "pb") holder.children[i].classList.add("wide"); });
       // An odd tile out stretches across the row
       if (g === "act" && groups[g].length % 2 === 1) holder.lastChild.classList.add("wide");
       box.appendChild(holder);
@@ -1911,6 +1956,7 @@
     clearInterval(timerTick);
     var bar = $("s-timer");
     var m = /You have (\d+) seconds/.exec(s.note || "");
+    $("tvleft").textContent = "";
     if (!m || s.locked || !(s.buttons || []).length) { bar.classList.add("hidden"); timerFor = ""; return; }
     if (timerFor !== s.id) { timerFor = s.id; timerStart = Date.now(); timerLen = +m[1]; }
     bar.classList.remove("hidden");
@@ -1925,6 +1971,7 @@
       fill.style.width = (left / timerLen * 100) + "%";
       fill.classList.toggle("low", left <= 10);
       $("s-note").textContent = Math.ceil(left) + " seconds left";
+      $("tvleft").textContent = ": " + Math.ceil(left) + " SECONDS";      // for a phone on its side, full of the live picture
       if (left <= 0) {
         clearInterval(timerTick);
         // the planner: what is planned so far goes to the host
@@ -2093,7 +2140,7 @@
     $("s-text").textContent = s.text || "";
     renderJournal(s);
     $("s-text").scrollTop = 0;
-    $("s-note").textContent = s.note || "";
+    $("s-note").textContent = s.note || (s.tv ? "No clock is running. Watch the fight." : "");
     setScene(s.bg || "");
 
     // The last "rl" info lines are everyone's HP: shown by the roster strip instead
@@ -2109,7 +2156,7 @@
     // s.opt: buttons nobody has to press (market, cheers): no "your turn", and the story stays open
     var choosing = !s.locked && !s.opt && (s.buttons || []).some(function (b) { return !b.disabled; });
     $("view-screen").classList.toggle("choosing", choosing);
-    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath|king|fall)_/.test(s.id || "");
+    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath|king|fall|ready)_/.test(s.id || "");
     $("view-screen").classList.toggle("votes", /^ma_(vote|fall)_/.test(s.id || ""));
     $("view-screen").classList.toggle("court", court);
     $("view-screen").classList.toggle("optional", court && !!s.opt);
@@ -2121,7 +2168,7 @@
       story.classList.toggle("end", story.scrollHeight <= story.clientHeight + 4);
     });
 
-    TV.choosing(choosing);
+    TV.choosing(choosing, s.tv);
 
     var fresh = choosing && (s.id !== lastScreenId || !hadButtons);
     $("s-turn").classList.toggle("hidden", !choosing || (!!s.pl && plan.id === s.id && !!plan.pick));
@@ -2174,7 +2221,7 @@
     wait("Connecting…", "The server may take up to a minute to wake up.");
 
     if (DEMO) { setTimeout(function () { handle({ t: "joined", pid: "demo", name: name, code: code }); }, 900); return; }
-    if (ws && ws.readyState === 1) send({ t: "join", code: me.code, name: me.name, pid: me.pid || undefined });
+    if (ws && ws.readyState === 1) send(joinMsg());
     else if (!ws || ws.readyState > 1) connect();
   };
 
@@ -2184,7 +2231,9 @@
   // (not when the link or QR code is for another room)
   var link = (params.get("code") || "").toUpperCase();
   if (link && link !== me.code) { me.pid = ""; drop("sod_pid"); }
-  if (me.pid && me.code && me.name) {
+  // (sod_go: the page has just replaced itself with a newer one)
+  var go = load("sod_go") === "1"; drop("sod_go");
+  if ((me.pid || go) && me.code && me.name) {
     wantJoin = true;
     wait("Rejoining " + me.code + "…", "");
     connect();

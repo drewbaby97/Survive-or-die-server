@@ -24,7 +24,7 @@
 //   {t:"from", pid, msg}                  something a phone sent
 //
 // PHONE -> SERVER
-//   {t:"join", code, name, pid?}          -> {t:"joined", pid, name, code}
+//   {t:"join", code, name, pid?, v}       -> {t:"joined", pid, name, code}   (v = the page's edition; {t:"reload"} if it is old)
 //   {t:"voice_join"} {t:"voice_leave"} {t:"voice_mute", muted} {t:"voice_sig", to, data}
 //                                         voice chat (never sent to the host, see VOICE)
 //   anything else is forwarded to the host as {t:"from", pid, msg}
@@ -72,7 +72,12 @@ const MAX_NAME = 16;
 // HTTP: phone page + health check
 // ------------------------------------------------------------
 
-const INDEX_HTML = fs.readFileSync(path.join(__dirname, "public", "index.html"));
+const INDEX_RAW = fs.readFileSync(path.join(__dirname, "public", "index.html"), "utf8");
+
+// Which edition of the page this is. The page sends it when it joins: a tab that was left open since
+// an older edition can't show the newer screens (it only had JUST GUARD in The Royal Tournament).
+const PAGE_V = require("crypto").createHash("sha1").update(INDEX_RAW).digest("hex").slice(0, 10);
+const INDEX_HTML = Buffer.from(INDEX_RAW.replace("__PAGE_V__", PAGE_V));
 const STREAM_HTML = fs.readFileSync(path.join(__dirname, "public", "stream.html"));
 
 // Files for the phone page, loaded once at start. Only these names are
@@ -354,6 +359,14 @@ function onJoin(ws, msg) {
 
     if (!room) {
         send(ws, { t: "error", text: "No game found with code " + code + "." });
+        return;
+    }
+
+    // An old copy of the page: it loads the new one by itself (once: "stay" = that didn't help),
+    // or, if it is from before it could do that, the player has to
+    if (msg.v !== PAGE_V && !msg.stay) {
+        if (msg.v) send(ws, { t: "reload", v: PAGE_V });
+        else send(ws, { t: "error", text: "This page is out of date. Refresh it (or close the tab and open the link again), then join with the same name." });
         return;
     }
 
