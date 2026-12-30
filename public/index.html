@@ -370,6 +370,10 @@
   body.has-scene #view-screen.court, body.has-scene #view-screen.court.choosing { padding-top: 5vh; }
   body.has-scene #view-screen.court h1 { font-size: 38px; }
   .chip.gold { background: rgba(222, 176, 82, 0.22); border-color: #deb052; color: #f0cd84; font-weight: 800; }
+  .pl-foes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; } .pl-foes .pl-f { padding: 6px 9px; } .pl-foes .m { margin-top: 3px; } .pl-foes .s { font-size: 12px; color: var(--muted); margin-top: 3px; } .pl-foes .w { margin-top: 3px; } .pl-f.sit { border: 2px solid #deb052; background: rgba(222, 176, 82, 0.16); }
+  #hpbtn { font: inherit; font-weight: 800; color: #f0cd84; background: rgba(0,0,0,.45); border: 1px solid #deb052; border-radius: 50%; width: 38px; height: 38px; margin-left: 8px; flex: none; }
+  #howto { position: fixed; inset: 0; z-index: 60; background: rgba(14, 9, 7, 0.97); overflow-y: auto; padding: 22px 20px 40px; } #howto h2 { font-family: var(--head); font-size: 34px; color: #f0cd84; letter-spacing: 0.04em; margin: 0 0 12px; }
+  #howto p { font-size: 17px; line-height: 1.5; white-space: pre-line; } #howto .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
   .pl-house { border-color: rgba(184, 152, 255, 0.6); border-left-color: #b898ff; background: linear-gradient(100deg, rgba(184, 152, 255, 0.18), var(--panel) 70%); }
   .pl-house b { color: #d3c1ff; } .pl-house.on { background: rgba(184, 152, 255, 0.3); }
   .pl-go { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
@@ -833,6 +837,7 @@
       case "kicked": backToJoin("The host removed you from the game."); break;
       case "host_gone": hostGone(true); toast("The host lost connection. Waiting for them to come back…"); break;
       case "host_back": hostGone(false); toast("The host is back."); break;
+      case "howto": save("sod_howto", JSON.stringify(msg.pages || [])); break;
       case "screen":
         hostGone(false);
         currentScreen = msg;
@@ -1359,7 +1364,27 @@
 
   // ---------- scene picture (optional "bg" key from the host) ----------
   var sceneKey = "";
+  // ---------- How to Play (The Royal Tournament sends its pages once) ----------
+  function howto(n) {
+    var pages = [];
+    try { pages = JSON.parse(load("sod_howto") || "[]"); } catch (e) {}
+    var old = $("howto"); if (old) old.remove();
+    if (n < 0 || !pages[n]) return;
+    var at = pages[n].indexOf("\n\n"), h = el("div"); h.id = "howto";
+    h.appendChild(el("h2", "", pages[n].slice(0, at))); h.appendChild(el("p", "", pages[n].slice(at + 2)));
+    var nav = el("div", "nav");
+    var bk = el("button", "btn", n ? "< BACK" : "CLOSE"); bk.type = "button"; bk.onclick = function () { howto(n - 1); };
+    var nx = el("button", "btn primary", n < pages.length - 1 ? "NEXT" : "BACK TO THE GAME"); nx.type = "button"; nx.onclick = function () { howto(n < pages.length - 1 ? n + 1 : -1); };
+    nav.appendChild(bk); nav.appendChild(nx); h.appendChild(nav);
+    if (n && n < pages.length - 1) { var c = el("button", "btn", "CLOSE"); c.type = "button"; c.style.marginTop = "10px"; c.onclick = function () { howto(-1); }; h.appendChild(c); }
+    document.body.appendChild(h);
+  }
+  var hpb = el("button", "", "?"); hpb.id = "hpbtn"; hpb.type = "button"; hpb.setAttribute("aria-label", "How to play"); hpb.style.display = "none"; hpb.onclick = function () { howto(0); };
+  $("mute").parentNode.insertBefore(hpb, $("mute"));
+
   function setScene(key) {
+    hpb.style.display = key === "royal" && load("sod_howto") ? "" : "none";
+    if (key !== "royal") howto(-1);
     if (key === sceneKey) return;
     sceneKey = key;
     var el = $("scene");
@@ -1623,12 +1648,20 @@
   // ---------- the planner (s.pl from the host): three actions in a row, each with its place ----------
   // Answers with one press: "p_" + two letters an action ("p_L0B3D2"), "--" = left empty (the host makes it a BLOCK),
   // then the trick card, by its place in the hand (P.hand). A FEINT (P.fix = the locked plan): one action may change
-  var plan = { id: "", acts: [], pick: "", at: -1, card: -1, deck: false, house: false };
-  var PLC = { L: "--run", H: "--fight", S: "--item", B: "--hide", P: "--help", D: "--search" };
+  var plan = { id: "", acts: [], pick: "", at: -1, card: -1, deck: false, house: false, tg: -1, ct: -1 };
+  var PLC = { R: "--amber", L: "--run", H: "--fight", S: "--item", B: "--hide", P: "--help", D: "--search" };
   var STAGE = ["", "weakened", "injured", "disabled"];
 
   function plSend(s) {
     var c = "";
+    // at the throne: three characters an action (whom it is for), the card with its target
+    if (s.pl.foes) {
+      for (var j = 0; j < 3; j++) c += plan.acts[j] || "---";
+      if (plan.card >= 0) c += plan.card + "" + Math.max(0, plan.ct);
+      if (s.pl.house && plan.house) c += "h";
+      press({ id: "t_" + c, label: "Your plan" }, s, {});
+      return;
+    }
     for (var i = 0; i < 3; i++) c += plan.acts[i] || "--";
     if (s.pl.hand && plan.card >= 0) c += plan.card;
     if (s.pl.house && plan.house) c += "h";      // with the move of their house
@@ -1653,7 +1686,7 @@
   function renderPlanner(s, box) {
     var P = s.pl, by = {};
     var fix = P.fix ? P.fix.match(/../g) : null;
-    if (plan.id !== s.id) plan = { id: s.id, acts: fix ? fix.slice() : [], pick: "", at: -1, card: -1, deck: false, house: false };
+    if (plan.id !== s.id) plan = { id: s.id, acts: fix ? fix.slice() : [], pick: "", at: -1, card: -1, deck: false, house: false, tg: -1, ct: -1 };
     P.acts.forEach(function (a) { by[a.k] = a; });
     box.innerHTML = "";
     var again = function () { renderPlanner(s, box); };
@@ -1671,6 +1704,26 @@
       if (w) c.appendChild(el("div", "w", w));
       vs.appendChild(c);
     });
+    // at the throne: everybody who is still in it
+    var foe = function (k) { return (P.foes || []).filter(function (f) { return f.i === k; })[0]; };
+    if (P.foes) {
+      vs = el("div");
+      vs.appendChild(el("div", "pl-decree", P.state));
+      var fl = el("div", "pl-foes");
+      [P.me].concat(P.foes).forEach(function (f, i) {
+        var c = el("div", "pl-f" + ((i ? f.sit : P.sit) ? " sit" : ""));
+        c.appendChild(el("b", "", i ? f.name : "You"));
+        var mk = i ? f.marks : P.marks;
+        c.appendChild(el("div", "g", "\u265B".repeat(mk) + "\u2022".repeat(Math.max(0, P.need - mk)) + ((i ? f.sit : P.sit) ? " ON THE THRONE" : "")));
+        plMeter(c, "HP", f.hp, P.hpm, hpColor(f.hp / P.hpm * 100));
+        if (!i) plMeter(c, "Stamina", f.st, P.stm, "var(--hide)");
+        else c.appendChild(el("div", "s", "stamina " + f.st));
+        var w = f.inj.map(function (x, j) { return x ? P.locs[j].n.toLowerCase() + " " + STAGE[x] : ""; }).filter(Boolean).join(", ");
+        if (w) c.appendChild(el("div", "w", w));
+        fl.appendChild(c);
+      });
+      vs.appendChild(fl);
+    }
     // while aiming, the body needs the room
     var aiming = at < 3 && !!plan.pick;
     if (!aiming && !P.see) box.appendChild(vs);     // a FEINT needs its room for what you saw
@@ -1682,11 +1735,19 @@
       box.innerHTML = "";
       box.appendChild(el("div", "pl-ask", "Play a trick card?"));
       box.appendChild(el("div", "pl-hint", "One a duel, face down. You draw a new one after the round."));
+      if (P.foes && plan.card >= 0 && P.hand[plan.card].aim && plan.ct < 0) {
+        box.innerHTML = "";
+        box.appendChild(el("div", "pl-ask", P.hand[plan.card].n + ": on whom?"));
+        P.foes.forEach(function (f) { var b = el("button", "btn", f.name); b.type = "button"; b.style.marginTop = "10px"; b.appendChild(el("small", null, f.hp + " HP" + (f.sit ? ", on the throne" : ""))); b.onclick = function () { plan.ct = f.i; plan.deck = false; buzz(15); again(); }; box.appendChild(b); });
+        var bk = el("button", "btn", "< ANOTHER CARD"); bk.type = "button"; bk.style.marginTop = "10px"; bk.onclick = function () { plan.card = -1; again(); }; box.appendChild(bk);
+        return;
+      }
+      if (P.foes) box.lastChild.textContent = "One a turn.";
       P.hand.forEach(function (h, j) {
         var b = el("button", "pl-card" + (plan.card === j ? " on" : "")); b.type = "button";
         b.appendChild(el("b", "", h.n)); b.appendChild(el("span", "", h.t));
         if (h.why) { b.disabled = true; b.appendChild(el("span", "", "Not now: " + h.why)); }
-        b.onclick = function () { plan.card = j; plan.deck = false; buzz(15); again(); };
+        b.onclick = function () { plan.card = j; plan.ct = -1; plan.deck = !!(P.foes && h.aim); if (plan.deck && P.foes.length === 1) { plan.ct = P.foes[0].i; plan.deck = false; } buzz(15); again(); };
         box.appendChild(b);
       });
       var no = el("button", "btn", "NO CARD"); no.type = "button"; no.style.marginTop = "12px";
@@ -1708,7 +1769,8 @@
         var a = by[c.charAt(0)], tired = left < a.cost;
         if (!tired) left -= a.cost;
         b.appendChild(el("b", "", a.k === "S" ? (/KNIVES/.test(a.name) ? "KNIVES" : "SPELL") : a.name));
-        b.appendChild(el("span", "", (a.on === "dir" ? P.dirs : P.locs)[+c.charAt(1)].n));
+        b.appendChild(el("span", "", a.on === "self" ? "the throne" : (a.on === "dir" ? P.dirs : P.locs)[+c.charAt(1)].n));
+        if (P.foes && a.on === "op") b.appendChild(el("span", "", (foe(+c.charAt(2)) || {}).name || ""));
         b.appendChild(el("small", "", tired ? "too tired: fails" : left + " left"));
         if (tired) b.classList.add("bad");
         if (banned(a.k)) { b.classList.add("bad"); b.lastChild.textContent = "forbidden: a PARRY"; }
@@ -1720,7 +1782,7 @@
     box.appendChild(slots);
 
     // a FEINT changes one action: the others go back to what they were
-    function put(v) { if (fix) plan.acts = fix.slice(); plan.acts[at] = plan.pick + v; plan.pick = ""; plan.at = -1; buzz(15); again(); }
+    function put(v) { if (fix) plan.acts = fix.slice(); plan.acts[at] = plan.pick + v + (P.foes ? Math.max(0, plan.tg) : ""); plan.pick = ""; plan.tg = -1; plan.at = -1; buzz(15); again(); }
 
     // drawn against your own ally: no fight, if you both want that
     if (P.pull && !plan.acts.length && !plan.pick) {
@@ -1738,18 +1800,33 @@
         var nm = a.name === "SPELL / THROW" ? "SPELL/THROW" : a.name;
         b.appendChild(el("b", "", nm));
         if (nm.length > 7) b.firstChild.style.fontSize = nm.length > 12 ? "16px" : "19px";
-        b.appendChild(el("span", "", a.dmg ? a.dmg + " damage" : (a.k === "P" ? "hit back" : (a.k === "B" ? "guard" : "avoid"))));
+        b.appendChild(el("span", "", a.dmg ? a.dmg + " damage" : (a.k === "R" ? "sit down on the throne, if it is empty" : a.k === "P" ? "hit back" : (a.k === "B" ? "guard" : "avoid"))));
         b.appendChild(el("small", "", a.cost + " stamina"));
         // TWO LEFT BOOTS: not the same action twice
         if (P.once && plan.acts.some(function (c, j) { return c && j !== at && c.charAt(0) === a.k; })) { b.disabled = true; b.lastChild.textContent = "two left boots"; }
         if (banned(a.k)) { b.disabled = true; b.lastChild.textContent = "forbidden"; }
-        b.onclick = function () { plan.pick = a.k; buzz(10); again(); };
+        if (a.k === "R") b.style.gridColumn = "1 / -1";
+        b.onclick = function () {
+          plan.pick = a.k; plan.tg = P.foes && a.on === "op" && P.foes.length === 1 ? P.foes[0].i : -1; buzz(10);
+          if (a.on === "self") put(0); else again();
+        };
         g.appendChild(b);
       });
       box.appendChild(g);
     }
+    else if (at < 3 && P.foes && by[plan.pick].on === "op" && plan.tg < 0) {
+      box.appendChild(el("div", "pl-ask", by[plan.pick].name + ": whom do you strike?"));
+      box.appendChild(el("div", "pl-hint", by[plan.pick].hint));
+      P.foes.forEach(function (f) {
+        var b = el("button", "btn", f.name); b.type = "button"; b.style.marginTop = "10px";
+        b.appendChild(el("small", null, f.hp + " HP, " + f.marks + " crown mark" + (f.marks === 1 ? "" : "s") + (f.sit ? ", ON THE THRONE" : "")));
+        b.onclick = function () { plan.tg = f.i; buzz(10); again(); }; box.appendChild(b);
+      });
+      var ua = el("button", "btn", "< ANOTHER ACTION"); ua.type = "button"; ua.style.marginTop = "14px"; ua.onclick = function () { plan.pick = ""; again(); }; box.appendChild(ua);
+    }
     else if (at < 3) {
       var a = by[plan.pick], op = a.on === "op";
+      if (P.foes && op) P.op = foe(plan.tg);
       box.appendChild(el("div", "pl-ask", op ? "Where do you strike " + P.op.name + "?" : (a.on === "me" ? "Which spot do you guard?" : "Which way?")));
       box.appendChild(el("div", "pl-hint", a.hint));
       if (a.on === "dir") {
@@ -1772,21 +1849,21 @@
         box.appendChild(bd);
       }
       var u = el("button", "btn", "< ANOTHER ACTION"); u.type = "button"; u.style.marginTop = "10px";
-      u.onclick = function () { plan.pick = ""; again(); }; box.appendChild(u);
+      u.onclick = function () { plan.pick = ""; plan.tg = -1; again(); }; box.appendChild(u);
     }
 
     // the move of their house, once a game (FORESIGHT is used at once: the plan waits for the opponent)
     if (P.house && !plan.pick && !(P.house.now && plan.acts.length)) {
       var hb = el("button", "pl-card pl-house" + (plan.house ? " on" : "")); hb.type = "button";
       hb.appendChild(el("b", "", (plan.house ? "\u2713 " : "HOUSE MOVE: ") + P.house.n)); hb.appendChild(el("span", "", P.house.t));
-      hb.appendChild(el("span", "", P.house.now ? "Tap to use it now. Once a game." : (plan.house ? "You use it in this duel. Tap to keep it." : "Once a game. Tap to use it in this duel.")));
+      hb.appendChild(el("span", "", P.house.now ? "Tap to use it now. Once a game." : (plan.house ? "You use it now. Tap to keep it." : "Once a game. Tap to use it " + (P.foes ? "this turn." : "in this duel."))));
       hb.onclick = function () { if (P.house.now) press({ id: "fore", label: P.house.n }, s, hb); else { plan.house = !plan.house; buzz(15); again(); } };
       box.appendChild(hb);
     }
 
     if (P.hand && P.hand.length && !plan.pick) {
       var h = P.hand[plan.card], cb = el("button", "pl-card" + (h ? " on" : "")); cb.type = "button";
-      cb.appendChild(el("b", "", h ? "TRICK CARD: " + h.n : "TRICK CARD: none"));
+      cb.appendChild(el("b", "", h ? "TRICK CARD: " + h.n + (P.foes && plan.ct >= 0 ? " on " + (foe(plan.ct) || {}).name : "") : "TRICK CARD: none"));
       cb.appendChild(el("span", "", h ? h.t : "You have " + P.hand.length + ". Tap to play one, face down."));
       cb.onclick = function () { plan.deck = true; again(); };
       box.appendChild(cb);
@@ -2032,8 +2109,8 @@
     // s.opt: buttons nobody has to press (market, cheers): no "your turn", and the story stays open
     var choosing = !s.locked && !s.opt && (s.buttons || []).some(function (b) { return !b.disabled; });
     $("view-screen").classList.toggle("choosing", choosing);
-    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath|king)_/.test(s.id || "");
-    $("view-screen").classList.toggle("votes", /^ma_vote_/.test(s.id || ""));
+    var court = /^ma_(gift|bet|amount|cheer|shop|vote|oath|king|fall)_/.test(s.id || "");
+    $("view-screen").classList.toggle("votes", /^ma_(vote|fall)_/.test(s.id || ""));
     $("view-screen").classList.toggle("court", court);
     $("view-screen").classList.toggle("optional", court && !!s.opt);
 
@@ -2249,6 +2326,14 @@
       [["lion", "LION", "ROAR: Your opponent can't play a trick card in this duel, and starts it with 35 stamina less."], ["raven", "RAVEN", "FORESIGHT: Wait until your opponent has locked in. Then see their trick cards, and one spot they strike or guard, before you plan."], ["bear", "BEAR", "HIBERNATE: Get 15 HP back before the first blow."], ["boar", "BOAR", "GORE: Your first HEAVY in this duel can't be blocked, parried, dodged or interrupted, and does 6 more."]], { info: ["HP: 150 / 150", "Gold: 20", "GOAL - THE GAMBLER: Win 3 bets. (0 of 3)"].concat(players), note: "You have 90 seconds." });
     S["Royal: house move"] = royal("ma_plan_1_0", { house: { n: "GORE", t: "Your first HEAVY in this duel can't be blocked, parried, dodged or interrupted, and does 6 more.", now: false }, hand: [{ n: "IRON WILL", t: "You can't drop below 1 HP in this duel.", why: "" }] });
     S["Royal: foresight"] = royal("ma_plan_1_0f", { see: "FORESIGHT\nBianca holds: SMOKE BOMB, IRON WILL.\n\nOne of their three actions is about HIGH LEFT: they strike you there, or guard themselves there.", hand: [] });
+
+    save("sod_howto", JSON.stringify(["THE CROWN\n\nThe King is dying without an heir.", "A DUEL\n\nIn secret you both plan THREE actions.", "IF YOU FALL\n\nYou take a seat on the KING'S COUNCIL."]));
+    S["Royal: throne"] = royal("ma_throne_3", { state: "BIANCA is on the throne. CROWN MARKS: BIANCA 2, Drew 1.", need: 3, marks: 1, sit: false,
+      foes: [{ i: 1, name: "BIANCA", hp: 58, st: 80, inj: [1, 0, 0, 0], sit: true, marks: 2 }, { i: 2, name: "JEFFREY", hp: 71, st: 100, inj: [0, 0, 0, 2], sit: false, marks: 0 }],
+      house: { n: "GORE", t: "Your first HEAVY this turn can't be stopped, and does 6 more.", now: false }, hand: [{ n: "SAND IN THE EYES", t: "The LIGHT and HEAVY of the one you name do a third less damage this turn.", why: "", aim: true }, { n: "IRON WILL", t: "You can't drop below 1 HP before the turn is over.", why: "", aim: false }] });
+    S["Royal: throne"].pl.acts.push({ k: "R", name: "RUSH", cost: 20, dmg: 0, hint: "Sit down on the throne, if it is empty.", on: "self" }); S["Royal: throne"].title = "Turn 3";
+    S["Royal: the hall falls"] = rt("ma_fall_3", "Bring down the hall", "The hall is burning. Which part comes down at the end of this turn? Whoever is there loses 8 HP. The most votes win.\n\nBIANCA is on the throne.",
+      [["z_0", "ABOVE THE THRONE", "whoever sits there when the turn ends. Now: BIANCA"], ["z_1", "AT THE DOORS", "whoever was the last to hurt somebody. Now: JEFFREY"], ["z_2", "IN THE MIDDLE", "whoever has the most HP. Now: JEFFREY"]]);
 
     var bar = document.createElement("div");
     bar.id = "demo";
